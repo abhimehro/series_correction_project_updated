@@ -40,4 +40,7 @@ are independently evaluated.
 
 ## Security reporting
 
-Report suspected vulnerabilities privately to the maintainer.
+Use [GitHub private vulnerability reporting][report] to send suspected
+vulnerabilities to the maintainer.
+
+[report]: https://github.com/abhimehro/series_correction_project_updated/security/advisories/new
