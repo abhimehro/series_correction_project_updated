@@ -3,14 +3,13 @@
 ## Scope
 
 The correction CLI reads local sensor data, identifies discontinuities, and
-writes corrected spreadsheets. Its filesystem, dependencies, and GitHub
-Actions are separate trust boundaries.
+writes corrected spreadsheets.
 
 ## Assets and trust boundaries
 
-Protect source readings, corrected workbook integrity, local output paths, and
-repository and CI access. Consider upstream dependencies and contributor-
-controlled GitHub events.
+The local filesystem holds source readings and corrected workbooks. Upstream
+packages run in the CLI's environment. GitHub Actions handles contributor
+content and can hold credentials that grant repository access.
 
 ## Security invariants
 
@@ -19,8 +18,10 @@ Use these requirements when reviewing changes.
 - Validate the series, file paths, and data schemas before processing.
 - Keep input files intact and constrain writes to the intended output
   location.
-- Route spreadsheet export through the sanitizing writers in
-  `scripts/spreadsheet_safety.py`.
+- Use `write_excel_safely` for Excel exports and `write_csv_safely` for CSV
+  exports. Both writers in `scripts/spreadsheet_safety.py` sanitize data before
+  writing it.
+- Review changes to the pinned runtime dependencies in `scripts/requirements.txt`.
 
 ## GitHub Actions
 
@@ -40,7 +41,7 @@ are independently evaluated.
 
 ## Security reporting
 
-Use [GitHub private vulnerability reporting][report] to send suspected
-vulnerabilities to the maintainer.
+Sign in to GitHub to [report a vulnerability privately][report] to the
+maintainer.
 
 [report]: https://github.com/abhimehro/series_correction_project_updated/security/advisories/new
