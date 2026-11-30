@@ -30,8 +30,11 @@ database, no Docker required. See `README.md` for full details.
   (stdlib). No third-party `mock` package is required.
 - **Test status**: The full suite passes with
   `.venv/bin/python -m pytest scripts/tests/ -v`.
-- **Test path**: Primary suite is under `scripts/tests/`, not root `tests/`
-  (root `tests/` only covers scaffolding helpers).
+- **Test path**: CI collects `scripts/tests/` only
+  (`.github/workflows/python-tests.yml`). Root
+  `tests/test_refactoring_agent_workflow.py` imports PyYAML, which
+  `scripts/requirements-dev.txt` does not pin, so `pytest tests/` fails after
+  the documented dev install.
 - **Data files**: `.txt` sensor data files in `data/` are committed for Series
   26 and 27. The CLI writes `Year_*_Data.xlsx` into that same data directory
   (`BatchConfig.output_dir` is unset). `scripts/manual_batch_run.py` is the
@@ -41,8 +44,9 @@ database, no Docker required. See `README.md` for full details.
   `python3`/`pip3` fails with `externally-managed-environment` on
   Homebrew-Python machines such as the snapshot build machine. The venv needs
   Python >=3.10 (`setup.py` `python_requires`); `python3.12` is the preferred
-  interpreter — `python3.10`/`python3.11` work too, but a bare `python3` may
-  resolve to a 3.9 stub.
+  local interpreter. CI tests 3.10 and 3.11 only
+  (`.github/workflows/python-tests.yml`). A bare `python3` may resolve to a
+  3.9 stub.
 
 ### CodeScene review/salvage trigger
 
