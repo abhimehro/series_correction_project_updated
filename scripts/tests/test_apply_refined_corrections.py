@@ -65,6 +65,12 @@ def test_boundary_readings_returns_all_when_fewer_than_count_are_valid():
     )
 
 
+def test_boundary_readings_zero_count_returns_empty():
+    series = pd.Series([1.0, 2.0, 3.0])
+    assert boundary_readings(series, from_end=True, count=0).size == 0
+    assert boundary_readings(series, from_end=False, count=0).size == 0
+
+
 def test_apply_level_shift_preserves_zero_and_nan_sentinels(tmp_path):
     previous_file = str(tmp_path / "S26_Y01.txt")
     next_file = str(tmp_path / "S26_Y02.txt")
