@@ -5,7 +5,7 @@ import warnings
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from pandas import concat, merge, read_csv, read_excel
+from pandas import MultiIndex, concat, merge, read_csv, read_excel
 
 from scripts.spreadsheet_safety import write_excel_safely
 
@@ -19,6 +19,7 @@ COMPARISON_DIR = os.path.join(OUTPUT_DIR, "comparisons")
 os.makedirs(COMPARISON_DIR, exist_ok=True)
 
 TIME_COL = "Time (Seconds)"
+OCCURRENCE_COL = "_time_occurrence"
 SERIES_FILE_RE = re.compile(r"Series(\d+)_File(\d+)_Processed")
 YEAR_DATA_RE = re.compile(r"Year_(\d+) \(Y(\d+)\)_Data")
 YEAR_FILE_RE = re.compile(r"_Y(\d+)\.txt$")
@@ -172,7 +173,7 @@ def _promote_header_row(df):
 
 
 def _apply_processed_columns(df):
-    if not df.empty and df.iat[0, 0] == TIME_COL:
+    if not df.empty and TIME_COL in df.iloc[0].tolist():
         return _promote_header_row(df)
     return _rename_raw_columns(df)
 
@@ -209,12 +210,16 @@ def load_processed_file(proc_file):
         return None
 
 
+def _with_occurrence(df):
+    return df.assign(**{OCCURRENCE_COL: df.groupby(TIME_COL, sort=False).cumcount()})
+
+
 def merge_dataframes(raw_df, processed_df):
     if TIME_COL in raw_df.columns and TIME_COL in processed_df.columns:
         return merge(
-            raw_df,
-            processed_df,
-            on=TIME_COL,
+            _with_occurrence(raw_df),
+            _with_occurrence(processed_df),
+            on=[TIME_COL, OCCURRENCE_COL],
             suffixes=("_raw", "_processed"),
             how="outer",
         )
@@ -222,8 +227,14 @@ def merge_dataframes(raw_df, processed_df):
 
 
 def _flag_by_time(merged, raw_df, outlier_indices):
-    outlier_times = raw_df[TIME_COL].to_numpy()[outlier_indices]
-    merged["Outlier_Flag"] = merged[TIME_COL].isin(outlier_times)
+    if OCCURRENCE_COL not in merged.columns:
+        return _flag_by_position(merged, outlier_indices)
+
+    raw_keys = _with_occurrence(raw_df).iloc[outlier_indices]
+    flagged = MultiIndex.from_frame(raw_keys[[TIME_COL, OCCURRENCE_COL]])
+    merged["Outlier_Flag"] = MultiIndex.from_frame(
+        merged[[TIME_COL, OCCURRENCE_COL]]
+    ).isin(flagged)
     return merged
 
 
@@ -242,7 +253,7 @@ def add_outlier_flags(merged, raw_df):
     if not value_cols:
         return merged
 
-    vcol = value_cols[1] if len(value_cols) > 1 else value_cols[0]
+    vcol = value_cols[0]
     outlier_indices = detect_outliers_series(raw_df[vcol])
     if TIME_COL in raw_df.columns and TIME_COL in merged.columns:
         return _flag_by_time(merged, raw_df, outlier_indices)
@@ -268,7 +279,9 @@ def _load_and_merge_data(proc_file, raw_file):
         return None
 
     merged = merge_dataframes(raw_df, processed_df)
-    return add_outlier_flags(merged, raw_df)
+    return add_outlier_flags(merged, raw_df).drop(
+        columns=OCCURRENCE_COL, errors="ignore"
+    )
 
 
 def _process_single_file(proc_file):

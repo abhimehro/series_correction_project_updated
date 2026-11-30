@@ -11,6 +11,7 @@ from openpyxl import Workbook, load_workbook
 from scripts import batch_correction
 
 from scripts.export_comparison_sheets import (
+    OCCURRENCE_COL,
     TIME_COL,
     _process_single_file,
     add_outlier_flags,
@@ -18,6 +19,7 @@ from scripts.export_comparison_sheets import (
     export_comparisons,
     find_matching_raw_file,
     load_processed_file,
+    load_raw_file,
     merge_dataframes,
 )
 
@@ -180,6 +182,60 @@ def test_add_outlier_flags_maps_by_time_not_position():
     assert flagged_times.tolist() == [5]
 
 
+def test_real_data_round_trip_has_no_cross_product(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    output_dir = tmp_path / "output"
+    comparison_dir = output_dir / "comparisons"
+    raw_dir.mkdir()
+    output_dir.mkdir()
+    comparison_dir.mkdir()
+
+    raw_path = raw_dir / "S26_Y01.txt"
+    source_path = Path(__file__).resolve().parents[2] / "data" / raw_path.name
+    raw_path.write_bytes(source_path.read_bytes())
+
+    batch_correction._process_single_file(
+        26, 1995, 1, str(raw_path), {}, str(output_dir), False
+    )
+
+    proc_path = output_dir / "Year_1995 (Y01)_Data.xlsx"
+    monkeypatch.setattr("scripts.export_comparison_sheets.RAW_DATA_DIR", str(raw_dir))
+    monkeypatch.setattr("scripts.export_comparison_sheets.OUTPUT_DIR", str(output_dir))
+    monkeypatch.setattr(
+        "scripts.export_comparison_sheets.COMPARISON_DIR", str(comparison_dir)
+    )
+    monkeypatch.delattr(
+        "scripts.export_comparison_sheets._find_year_file_match._cache",
+        raising=False,
+    )
+
+    _process_single_file(str(proc_path))
+
+    comparison_path = comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx"
+    comparison = pd.read_excel(comparison_path, engine="openpyxl")
+    raw_values = load_raw_file(str(raw_path))["Value2"]
+
+    assert len(comparison) == 288
+    assert comparison["Outlier_Flag"].sum() == len(detect_outliers_series(raw_values))
+    assert OCCURRENCE_COL not in comparison.columns
+
+
+def test_duplicate_times_flag_only_the_outlier_sample():
+    times = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
+    values = [1.0, 1.02, 100.0, 1.01, 1.03, 0.97, 1.04, 0.99, 1.0, 1.01]
+    raw_df = pd.DataFrame({TIME_COL: times, "Value2": values})
+    processed_df = pd.DataFrame({TIME_COL: times, "Value2": values})
+
+    merged = merge_dataframes(raw_df, processed_df)
+    flagged = add_outlier_flags(merged, raw_df)
+    flagged_rows = flagged.loc[flagged["Outlier_Flag"]]
+
+    assert len(merged) == 10
+    assert len(flagged_rows) == 1
+    assert flagged_rows[TIME_COL].tolist() == [0]
+    assert flagged_rows[OCCURRENCE_COL].tolist() == [2]
+
+
 def test_load_processed_file_with_header_row(tmp_path):
     proc_path = tmp_path / "headered.xlsx"
     workbook = Workbook()
@@ -195,6 +251,23 @@ def test_load_processed_file_with_header_row(tmp_path):
     assert len(processed) == 2
     assert pd.api.types.is_numeric_dtype(processed[TIME_COL])
     assert pd.api.types.is_numeric_dtype(processed["Value2"])
+
+
+def test_load_processed_file_header_with_time_not_first(tmp_path):
+    proc_path = tmp_path / "time_not_first.xlsx"
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.append(["Value2", TIME_COL])
+    worksheet.append([1.25, 0])
+    worksheet.append([1.5, 1])
+    workbook.save(proc_path)
+
+    processed = load_processed_file(str(proc_path))
+
+    assert processed.columns.tolist() == ["Value2", TIME_COL]
+    assert len(processed) == 2
+    assert pd.api.types.is_numeric_dtype(processed["Value2"])
+    assert pd.api.types.is_numeric_dtype(processed[TIME_COL])
 
 
 def test_load_processed_file_empty_workbook(tmp_path):
