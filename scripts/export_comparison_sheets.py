@@ -18,6 +18,7 @@ OUTPUT_DIR = os.path.abspath(
 COMPARISON_DIR = os.path.join(OUTPUT_DIR, "comparisons")
 os.makedirs(COMPARISON_DIR, exist_ok=True)
 
+TIME_COL = "Time (Seconds)"
 SERIES_FILE_RE = re.compile(r"Series(\d+)_File(\d+)_Processed")
 YEAR_DATA_RE = re.compile(r"Year_(\d+) \(Y(\d+)\)_Data")
 YEAR_FILE_RE = re.compile(r"_Y(\d+)\.txt$")
@@ -158,9 +159,22 @@ def _rename_raw_columns(raw_df):
     if all(isinstance(c, int) for c in raw_df.columns):
         cols = [f"Value{i + 1}" for i in range(len(raw_df.columns))]
         if cols:
-            cols[0] = "Time (Seconds)"
+            cols[0] = TIME_COL
         raw_df.columns = cols
     return raw_df
+
+
+def _promote_header_row(df):
+    header = df.iloc[0].tolist()
+    body = df.iloc[1:].reset_index(drop=True).infer_objects()
+    body.columns = header
+    return body
+
+
+def _apply_processed_columns(df):
+    if not df.empty and df.iat[0, 0] == TIME_COL:
+        return _promote_header_row(df)
+    return _rename_raw_columns(df)
 
 
 def load_raw_file(raw_file):
@@ -184,7 +198,8 @@ def load_raw_file(raw_file):
 
 def load_processed_file(proc_file):
     try:
-        return read_excel(proc_file)
+        df = read_excel(proc_file, header=None)
+        return _apply_processed_columns(df)
     except (OSError, ValueError):
         print(f"[WARN] Could not load processed file {proc_file}")
         return None
@@ -195,15 +210,31 @@ def load_processed_file(proc_file):
 
 
 def merge_dataframes(raw_df, processed_df):
-    if "Time (Seconds)" in raw_df.columns and "Time (Seconds)" in processed_df.columns:
+    if TIME_COL in raw_df.columns and TIME_COL in processed_df.columns:
         return merge(
             raw_df,
             processed_df,
-            on="Time (Seconds)",
+            on=TIME_COL,
             suffixes=("_raw", "_processed"),
             how="outer",
         )
     return concat([raw_df, processed_df], axis=1)
+
+
+def _flag_by_time(merged, raw_df, outlier_indices):
+    outlier_times = raw_df[TIME_COL].to_numpy()[outlier_indices]
+    merged["Outlier_Flag"] = merged[TIME_COL].isin(outlier_times)
+    return merged
+
+
+def _flag_by_position(merged, outlier_indices):
+    merged["Outlier_Flag"] = False
+    # ⚡ Bolt: Replaced O(N) list comprehension with vectorized index intersection for ~5x faster outlier flag assignment
+    valid_indices = merged.index.intersection(outlier_indices)
+    if not valid_indices.empty:
+        merged.loc[valid_indices, "Outlier_Flag"] = True
+
+    return merged
 
 
 def add_outlier_flags(merged, raw_df):
@@ -213,14 +244,9 @@ def add_outlier_flags(merged, raw_df):
 
     vcol = value_cols[1] if len(value_cols) > 1 else value_cols[0]
     outlier_indices = detect_outliers_series(raw_df[vcol])
-    merged["Outlier_Flag"] = False
-
-    # ⚡ Bolt: Replaced O(N) list comprehension with vectorized index intersection for ~5x faster outlier flag assignment
-    valid_indices = merged.index.intersection(outlier_indices)
-    if not valid_indices.empty:
-        merged.loc[valid_indices, "Outlier_Flag"] = True
-
-    return merged
+    if TIME_COL in raw_df.columns and TIME_COL in merged.columns:
+        return _flag_by_time(merged, raw_df, outlier_indices)
+    return _flag_by_position(merged, outlier_indices)
 
 
 def _get_output_path(proc_file):

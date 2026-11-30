@@ -6,13 +6,19 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+
+from scripts import batch_correction
 
 from scripts.export_comparison_sheets import (
+    TIME_COL,
     _process_single_file,
+    add_outlier_flags,
     detect_outliers_series,
     export_comparisons,
     find_matching_raw_file,
+    load_processed_file,
+    merge_dataframes,
 )
 
 
@@ -108,6 +114,97 @@ def test_process_single_file_escapes_malicious_comment(tmp_path, monkeypatch):
 
     result_wb = pd.read_excel(out_file, engine="openpyxl")
     assert result_wb["Comment"].iloc[0] == "'" + payload
+
+
+def test_main_mode_headerless_workbook_round_trip(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    output_dir = tmp_path / "output"
+    comparison_dir = output_dir / "comparisons"
+    raw_dir.mkdir()
+    output_dir.mkdir()
+    comparison_dir.mkdir()
+
+    values = [1.0, 1.02, 0.98, 1.01, 1.03, 100.0, 0.97, 1.04, 0.99, 1.0]
+    raw_path = raw_dir / "S26_Y01.txt"
+    raw_path.write_text(
+        "\n".join(f"{time} {value}" for time, value in enumerate(values)),
+        encoding="utf-8",
+    )
+
+    batch_correction._process_single_file(
+        26, 1995, 1, str(raw_path), {}, str(output_dir), False
+    )
+
+    proc_path = output_dir / "Year_1995 (Y01)_Data.xlsx"
+    workbook = load_workbook(proc_path, read_only=True, data_only=True)
+    first_cell = workbook.active["A1"].value
+    workbook.close()
+    assert isinstance(first_cell, (int, float))
+
+    monkeypatch.setattr("scripts.export_comparison_sheets.RAW_DATA_DIR", str(raw_dir))
+    monkeypatch.setattr("scripts.export_comparison_sheets.OUTPUT_DIR", str(output_dir))
+    monkeypatch.setattr(
+        "scripts.export_comparison_sheets.COMPARISON_DIR", str(comparison_dir)
+    )
+    monkeypatch.delattr(
+        "scripts.export_comparison_sheets._find_year_file_match._cache",
+        raising=False,
+    )
+
+    processed = load_processed_file(str(proc_path))
+    assert len(processed) == 10
+    assert processed.columns.tolist() == ["Time (Seconds)", "Value2"]
+    assert processed.iloc[0, 0] == 0
+
+    _process_single_file(str(proc_path))
+
+    comparison_path = comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx"
+    comparison = pd.read_excel(comparison_path, engine="openpyxl")
+    assert len(comparison) == 10
+    assert comparison["Time (Seconds)"].tolist() == list(range(10))
+    assert comparison["Value2_raw"].tolist() == pytest.approx(values)
+    flagged_times = comparison.loc[comparison["Outlier_Flag"], "Time (Seconds)"]
+    assert flagged_times.tolist() == [5]
+
+
+def test_add_outlier_flags_maps_by_time_not_position():
+    times = list(range(9, -1, -1))
+    raw_values = [1.0, 1.01, 0.99, 1.02, 100.0, 0.98, 1.03, 0.97, 1.0, 1.01]
+    raw_df = pd.DataFrame({TIME_COL: times, "Value2": raw_values})
+    processed_df = pd.DataFrame({TIME_COL: times, "Value2": [1.0] * 10})
+
+    merged = merge_dataframes(raw_df, processed_df)
+    flagged = add_outlier_flags(merged, raw_df)
+
+    flagged_times = flagged.loc[flagged["Outlier_Flag"], TIME_COL]
+    assert flagged_times.tolist() == [5]
+
+
+def test_load_processed_file_with_header_row(tmp_path):
+    proc_path = tmp_path / "headered.xlsx"
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.append([TIME_COL, "Value2"])
+    worksheet.append([0, 1.25])
+    worksheet.append([1, 1.5])
+    workbook.save(proc_path)
+
+    processed = load_processed_file(str(proc_path))
+
+    assert processed.columns.tolist() == [TIME_COL, "Value2"]
+    assert len(processed) == 2
+    assert pd.api.types.is_numeric_dtype(processed[TIME_COL])
+    assert pd.api.types.is_numeric_dtype(processed["Value2"])
+
+
+def test_load_processed_file_empty_workbook(tmp_path):
+    proc_path = tmp_path / "empty.xlsx"
+    Workbook().save(proc_path)
+
+    processed = load_processed_file(str(proc_path))
+
+    assert isinstance(processed, pd.DataFrame)
+    assert processed.empty
 
 
 def _mock_output_dir(
