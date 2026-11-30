@@ -253,7 +253,7 @@ def add_outlier_flags(merged, raw_df):
     if not value_cols:
         return merged
 
-    vcol = value_cols[0]
+    vcol = value_cols[1] if len(value_cols) > 1 else value_cols[0]
     outlier_indices = detect_outliers_series(raw_df[vcol])
     if TIME_COL in raw_df.columns and TIME_COL in merged.columns:
         return _flag_by_time(merged, raw_df, outlier_indices)

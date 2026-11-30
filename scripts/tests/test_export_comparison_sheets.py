@@ -213,7 +213,7 @@ def test_real_data_round_trip_has_no_cross_product(tmp_path, monkeypatch):
 
     comparison_path = comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx"
     comparison = pd.read_excel(comparison_path, engine="openpyxl")
-    raw_values = load_raw_file(str(raw_path))["Value2"]
+    raw_values = load_raw_file(str(raw_path))["Value3"]
 
     assert len(comparison) == 288
     assert comparison["Outlier_Flag"].sum() == len(detect_outliers_series(raw_values))
@@ -236,38 +236,26 @@ def test_duplicate_times_flag_only_the_outlier_sample():
     assert flagged_rows[OCCURRENCE_COL].tolist() == [2]
 
 
-def test_load_processed_file_with_header_row(tmp_path):
+@pytest.mark.parametrize(
+    "header",
+    [[TIME_COL, "Value2"], ["Value2", TIME_COL]],
+)
+def test_load_processed_file_with_header_row(tmp_path, header):
     proc_path = tmp_path / "headered.xlsx"
     workbook = Workbook()
     worksheet = workbook.active
-    worksheet.append([TIME_COL, "Value2"])
-    worksheet.append([0, 1.25])
-    worksheet.append([1, 1.5])
+    worksheet.append(header)
+    for time_value, value in [(0, 1.25), (1, 1.5)]:
+        row_values = {TIME_COL: time_value, "Value2": value}
+        worksheet.append([row_values[column] for column in header])
     workbook.save(proc_path)
 
     processed = load_processed_file(str(proc_path))
 
-    assert processed.columns.tolist() == [TIME_COL, "Value2"]
+    assert processed.columns.tolist() == header
     assert len(processed) == 2
     assert pd.api.types.is_numeric_dtype(processed[TIME_COL])
     assert pd.api.types.is_numeric_dtype(processed["Value2"])
-
-
-def test_load_processed_file_header_with_time_not_first(tmp_path):
-    proc_path = tmp_path / "time_not_first.xlsx"
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.append(["Value2", TIME_COL])
-    worksheet.append([1.25, 0])
-    worksheet.append([1.5, 1])
-    workbook.save(proc_path)
-
-    processed = load_processed_file(str(proc_path))
-
-    assert processed.columns.tolist() == ["Value2", TIME_COL]
-    assert len(processed) == 2
-    assert pd.api.types.is_numeric_dtype(processed["Value2"])
-    assert pd.api.types.is_numeric_dtype(processed[TIME_COL])
 
 
 def test_load_processed_file_empty_workbook(tmp_path):
