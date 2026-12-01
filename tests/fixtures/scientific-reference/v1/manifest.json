@@ -1,0 +1,69 @@
+{
+  "contract_id": "seatek-scientific-reference",
+  "contract_version": "1.0.0",
+  "description": "Coordinated scientific reference fixtures for Seatek_Analysis, Hydrograph_Versus_Seatek_Sensors_Project, and series_correction_project_updated.",
+  "fixtures": {
+    "sensor_metrics_series": {
+      "path": "sensor_metrics_series.csv",
+      "format": "csv",
+      "columns": [
+        "Time",
+        "Sensor1",
+        "Sensor2"
+      ],
+      "expected_key": "sensor_metrics",
+      "used_by": [
+        "Seatek_Analysis"
+      ]
+    },
+    "rm_navd88": {
+      "path": "rm_navd88.csv",
+      "format": "csv",
+      "columns": [
+        "Time (Seconds)",
+        "Year",
+        "Sensor_1",
+        "Hydrograph (Lagged)"
+      ],
+      "expected_key": "navd88",
+      "used_by": [
+        "Hydrograph_Versus_Seatek_Sensors_Project"
+      ]
+    },
+    "discontinuity_jumps": {
+      "path": "discontinuity_jumps.csv",
+      "format": "csv",
+      "columns": [
+        "index",
+        "value"
+      ],
+      "expected_key": "discontinuity_jumps",
+      "used_by": [
+        "series_correction_project_updated"
+      ]
+    },
+    "discontinuity_outliers": {
+      "path": "discontinuity_outliers.csv",
+      "format": "csv",
+      "columns": [
+        "index",
+        "value"
+      ],
+      "expected_key": "discontinuity_outliers",
+      "used_by": [
+        "series_correction_project_updated"
+      ]
+    },
+    "discontinuity_gaps": {
+      "path": "discontinuity_gaps.csv",
+      "format": "csv",
+      "columns": [
+        "Time (Seconds)"
+      ],
+      "expected_key": "discontinuity_gaps",
+      "used_by": [
+        "series_correction_project_updated"
+      ]
+    }
+  }
+}
