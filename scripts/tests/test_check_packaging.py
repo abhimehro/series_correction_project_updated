@@ -14,13 +14,10 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _good_tree(root: Path) -> tuple[Path, Path, Path]:
+def _good_tree(root: Path) -> None:
     """Create a minimal packaging tree that should pass the gate."""
-    pyproject = root / "pyproject.toml"
-    req = root / "scripts" / "requirements.txt"
-    req_dev = root / "scripts" / "requirements-dev.txt"
     _write(
-        pyproject,
+        root / "pyproject.toml",
         """
 [project]
 name = "demo"
@@ -35,25 +32,31 @@ dev = [
 ]
 """.lstrip(),
     )
-    _write(
-        req,
-        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\n",
-    )
-    _write(
-        req_dev,
-        "-r requirements.txt\npytest==9.2.0\n",
-    )
-    return pyproject, req, req_dev
+    runtime = "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\n"
+    _write(root / "requirements.txt", runtime)
+    _write(root / "scripts" / "requirements.txt", runtime)
+    _write(root / "scripts" / "requirements-dev.txt", "-r requirements.txt\npytest==9.2.0\n")
 
 
 @pytest.fixture
-def packaging_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def packaging_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point the packaging module at an isolated temporary tree."""
-    pyproject, req, req_dev = _good_tree(tmp_path)
+    _good_tree(tmp_path)
     monkeypatch.setattr(cp, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(cp, "PYPROJECT", pyproject)
-    monkeypatch.setattr(cp, "REQUIREMENTS_TXT", req)
-    monkeypatch.setattr(cp, "REQUIREMENTS_DEV", req_dev)
+    monkeypatch.setattr(cp, "PYPROJECT", tmp_path / "pyproject.toml")
+    monkeypatch.setattr(cp, "REQUIREMENTS_ROOT", tmp_path / "requirements.txt")
+    monkeypatch.setattr(cp, "REQUIREMENTS_TXT", tmp_path / "scripts" / "requirements.txt")
+    monkeypatch.setattr(cp, "REQUIREMENTS_DEV", tmp_path / "scripts" / "requirements-dev.txt")
+    monkeypatch.setattr(
+        cp,
+        "_REQUIRED_FILES",
+        (
+            (tmp_path / "pyproject.toml", "pyproject.toml"),
+            (tmp_path / "requirements.txt", "requirements.txt"),
+            (tmp_path / "scripts" / "requirements.txt", "scripts/requirements.txt"),
+            (tmp_path / "scripts" / "requirements-dev.txt", "scripts/requirements-dev.txt"),
+        ),
+    )
     return tmp_path
 
 
@@ -67,6 +70,12 @@ def test_missing_pyproject_fails(packaging_paths: Path) -> None:
     problems = cp.collect_problems()
     assert any("missing required packaging file: pyproject.toml" in p for p in problems)
     assert cp.main() == 1
+
+
+def test_missing_root_requirements_fails(packaging_paths: Path) -> None:
+    cp.REQUIREMENTS_ROOT.unlink()
+    problems = cp.collect_problems()
+    assert any("missing required packaging file: requirements.txt" in p for p in problems)
 
 
 def test_missing_core_dependency_fails(packaging_paths: Path) -> None:
@@ -83,6 +92,7 @@ dependencies = [
 dev = ["pytest==9.2.0"]
 """.lstrip(),
     )
+    _write(cp.REQUIREMENTS_ROOT, "pandas==2.3.3\nnumpy==2.2.6\n")
     _write(cp.REQUIREMENTS_TXT, "pandas==2.3.3\nnumpy==2.2.6\n")
     problems = cp.collect_problems()
     assert any("missing required core packages: openpyxl" in p for p in problems)
@@ -95,6 +105,15 @@ def test_requirements_drift_fails(packaging_paths: Path) -> None:
     )
     problems = cp.collect_problems()
     assert any("openpyxl:" in p and "3.1.5" in p and "3.1.4" in p for p in problems)
+
+
+def test_root_requirements_drift_fails(packaging_paths: Path) -> None:
+    _write(
+        cp.REQUIREMENTS_ROOT,
+        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.4\n",
+    )
+    problems = cp.collect_problems()
+    assert any("openpyxl:" in p and "requirements.txt" in p for p in problems)
 
 
 def test_dev_requirements_must_include_runtime(packaging_paths: Path) -> None:

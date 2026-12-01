@@ -24,10 +24,11 @@ database, no Docker required. See `README.md` for full details.
 ### Non-obvious caveats
 
 - **Runtime dependencies are pinned** in `pyproject.toml` `[project].dependencies`
-  (`pandas`, `numpy`, `openpyxl` with exact `==`). `scripts/requirements.txt`
-  mirrors those pins; `scripts/requirements-dev.txt` mirrors optional `dev`
-  deps. CI fails closed via `scripts/check_packaging.py` if metadata is missing
-  or the mirrors drift. Dev tools are not runtime dependencies.
+  (`pandas`, `numpy`, `openpyxl` with exact `==`). Root `requirements.txt` and
+  `scripts/requirements.txt` mirror those pins; `scripts/requirements-dev.txt`
+  mirrors optional `dev` deps. CI fails closed via `scripts/check_packaging.py`
+  if metadata is missing or the mirrors drift. Dev tools are not runtime
+  dependencies.
 - **Mocks**: `scripts/tests/test_batch_correction.py` uses `unittest.mock`
   (stdlib). No third-party `mock` package is required.
 - **Test status**: The full suite passes with

@@ -285,6 +285,7 @@ series_correction_project_updated/
 ├── LICENSE
 ├── README.md                 # This file
 ├── pyproject.toml            # Authoritative packaging + dependency pins
+├── requirements.txt          # Root runtime pin lock mirror (exact ==)
 └── setup.py                  # Thin setuptools stub (reads pyproject.toml)
 ```
 
