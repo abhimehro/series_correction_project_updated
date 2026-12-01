@@ -159,6 +159,7 @@
 
 **Merged pull requests:**
 
+- test: add coordinated scientific reference fixtures \(v1.0.0\) [\#699](https://github.com/abhimehro/series_correction_project_updated/pull/699) ([abhimehro](https://github.com/abhimehro))
 - fix\(packaging\): fail closed on missing dependency metadata [\#698](https://github.com/abhimehro/series_correction_project_updated/pull/698) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps-dev\): bump pylint from 4.1.3 to 4.1.4 in /scripts [\#687](https://github.com/abhimehro/series_correction_project_updated/pull/687) ([dependabot[bot]](https://github.com/apps/dependabot))
 - docs: align the example notebook with CLI outputs [\#679](https://github.com/abhimehro/series_correction_project_updated/pull/679) ([cursor[bot]](https://github.com/apps/cursor))
