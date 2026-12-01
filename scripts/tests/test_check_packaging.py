@@ -199,6 +199,37 @@ def test_unexpected_requirements_include_rejected(packaging_paths: Path) -> None
     assert cp.main() == 1
 
 
+def test_conflicting_duplicate_pins_rejected(packaging_paths: Path) -> None:
+    """Conflicting duplicate pins must fail closed (CodeRabbit)."""
+    _write(
+        cp.REQUIREMENTS_TXT,
+        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.4\nopenpyxl==3.1.5\n",
+    )
+    problems = cp.collect_problems()
+    assert any("conflicting pins for openpyxl" in p for p in problems)
+    assert cp.main() == 1
+
+    _write(
+        cp.PYPROJECT,
+        """
+[project]
+name = "demo"
+dependencies = [
+  "pandas==2.3.3",
+  "numpy==2.2.6",
+  "openpyxl==3.1.4",
+  "openpyxl==3.1.5",
+]
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+""".lstrip(),
+    )
+    _write(cp.REQUIREMENTS_ROOT, "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\n")
+    _write(cp.REQUIREMENTS_TXT, "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\n")
+    problems = cp.collect_problems()
+    assert any("conflicting pins for openpyxl" in p for p in problems)
+
+
 def test_package_only_on_one_side_fails(packaging_paths: Path) -> None:
     """Asymmetric pin sets (present on only one side) must fail closed."""
     _write(

@@ -75,19 +75,28 @@ def _parse_exact_pin(spec: str) -> tuple[str, str]:
     return _normalize(match.group(1)), match.group(2)
 
 
+def _record_pin(pins: dict[str, str], name: str, version: str, *, where: str) -> None:
+    """Store a pin; reject conflicting versions for the same normalized name."""
+    existing = pins.get(name)
+    if existing is not None and existing != version:
+        raise ValueError(f"{where}: conflicting pins for {name}: {existing} vs {version}")
+    pins[name] = version
+
+
 def _collect_exact_pins(entries: object, *, source: str, label: str) -> dict[str, str]:
     """Require a list of ``name==version`` strings; return normalized pins."""
     if not isinstance(entries, list):
         raise ValueError(f"{source}: {label} must be a list of requirement strings")
     pins: dict[str, str] = {}
+    where = f"{source}: {label}"
     for item in entries:
         if not isinstance(item, str):
-            raise ValueError(f"{source}: {label} entries must be strings")
+            raise ValueError(f"{where} entries must be strings")
         try:
             name, version = _parse_exact_pin(item)
         except ValueError as exc:
-            raise ValueError(f"{source}: {label} entry {exc}") from exc
-        pins[name] = version
+            raise ValueError(f"{where} entry {exc}") from exc
+        _record_pin(pins, name, version, where=where)
     return pins
 
 
@@ -140,12 +149,16 @@ def requirements_pins(
             continue
         try:
             name, version = _parse_exact_pin(line)
-        except ValueError:
-            problems.append(
-                f"{label}: unsupported or non-exact requirement '{line}'"
-            )
+            _record_pin(pins, name, version, where=label)
+        except ValueError as exc:
+            message = str(exc)
+            if "conflicting pins" in message:
+                problems.append(message)
+            else:
+                problems.append(
+                    f"{label}: unsupported or non-exact requirement '{line}'"
+                )
             continue
-        pins[name] = version
     return pins, problems
 
 
