@@ -129,6 +129,38 @@ def pyproject_dependency_pins(path: Path) -> tuple[dict[str, str], dict[str, str
     return runtime, dev
 
 
+def _unsupported_directive(
+    line: str,
+    *,
+    label: str,
+    allowed_includes: frozenset[str],
+) -> str | None:
+    """Return a problem for an unexpected ``-`` directive, or None if allowlisted."""
+    if line in allowed_includes:
+        return None
+    return f"{label}: unsupported requirements directive '{line}'"
+
+
+def _requirement_line_problem(
+    line: str,
+    *,
+    label: str,
+    pins: dict[str, str],
+) -> str | None:
+    """Record an exact pin; return a problem string when the line is invalid."""
+    try:
+        name, version = _parse_exact_pin(line)
+        _record_pin(pins, name, version, where=label)
+    except ValueError as exc:
+        message = str(exc)
+        return (
+            message
+            if "conflicting pins" in message
+            else f"{label}: unsupported or non-exact requirement '{line}'"
+        )
+    return None
+
+
 def requirements_pins(
     path: Path,
     *,
@@ -143,22 +175,13 @@ def requirements_pins(
         if not line:
             continue
         if line.startswith("-"):
-            if line in allowed_includes:
-                continue
-            problems.append(f"{label}: unsupported requirements directive '{line}'")
-            continue
-        try:
-            name, version = _parse_exact_pin(line)
-            _record_pin(pins, name, version, where=label)
-        except ValueError as exc:
-            message = str(exc)
-            if "conflicting pins" in message:
-                problems.append(message)
-            else:
-                problems.append(
-                    f"{label}: unsupported or non-exact requirement '{line}'"
-                )
-            continue
+            problem = _unsupported_directive(
+                line, label=label, allowed_includes=allowed_includes
+            )
+        else:
+            problem = _requirement_line_problem(line, label=label, pins=pins)
+        if problem:
+            problems.append(problem)
     return pins, problems
 
 
