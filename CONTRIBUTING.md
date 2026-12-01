@@ -19,8 +19,10 @@ See `AGENTS.md` for the full command table and caveats.
 - Prefer small, focused changes. Do not commit `.env`, credentials, or
   `*.egg-info/` from editable installs.
 - Follow `.github/PULL_REQUEST_TEMPLATE.md`.
-- Runtime pins live in `scripts/requirements.txt`. Do not bump `pandas` to 3.x
-  without an explicit hold/spike decision (issue #430).
+- Runtime pins are authoritative in `pyproject.toml` and mirrored in
+  `scripts/requirements.txt`. Keep both in lockstep (CI runs
+  `scripts/check_packaging.py`). Do not bump `pandas` to 3.x without an
+  explicit hold/spike decision (issue #430).
 
 ## Code of Conduct
 
