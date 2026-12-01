@@ -25,4 +25,4 @@ pinned runtime deps. Missing or drifted pins must fail the build.
 - [x] Update README / CONTRIBUTING / AGENTS / seatek-testing skill / docs /
       blueprint knowledge for the new authority
 - [x] GitNexus detect-changes before commit; run pytest + flake8 (287 passed)
-- [ ] Open PR (do not merge)
+- [x] Open PR (do not merge) — #698
