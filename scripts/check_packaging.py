@@ -29,9 +29,11 @@ except ModuleNotFoundError:  # Python 3.10
         ) from exc
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_REQUIREMENTS_NAME = "requirements.txt"
+_SCRIPTS_REQUIREMENTS_LABEL = f"scripts/{_REQUIREMENTS_NAME}"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
-REQUIREMENTS_ROOT = REPO_ROOT / "requirements.txt"
-REQUIREMENTS_TXT = REPO_ROOT / "scripts" / "requirements.txt"
+REQUIREMENTS_ROOT = REPO_ROOT / _REQUIREMENTS_NAME
+REQUIREMENTS_TXT = REPO_ROOT / "scripts" / _REQUIREMENTS_NAME
 REQUIREMENTS_DEV = REPO_ROOT / "scripts" / "requirements-dev.txt"
 
 # Core scientific runtime; packaging must never install without these pins.
@@ -40,15 +42,19 @@ REQUIRED_CORE = frozenset({"pandas", "numpy", "openpyxl"})
 _PIN_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)")
 
 _FIX_HINT = (
-    "Fix by aligning == pins across pyproject.toml, requirements.txt, and "
+    f"Fix by aligning == pins across pyproject.toml, {_REQUIREMENTS_NAME}, and "
     "scripts/requirements*.txt (pyproject.toml is authoritative)."
 )
 
 _REQUIRED_FILES = (
     (PYPROJECT, "pyproject.toml"),
-    (REQUIREMENTS_ROOT, "requirements.txt"),
-    (REQUIREMENTS_TXT, "scripts/requirements.txt"),
+    (REQUIREMENTS_ROOT, _REQUIREMENTS_NAME),
+    (REQUIREMENTS_TXT, _SCRIPTS_REQUIREMENTS_LABEL),
     (REQUIREMENTS_DEV, "scripts/requirements-dev.txt"),
+)
+
+_DEV_INCLUDES_RUNTIME = frozenset(
+    {f"-r {_REQUIREMENTS_NAME}", f"-r ./{_REQUIREMENTS_NAME}"}
 )
 
 
@@ -130,7 +136,7 @@ def requirements_dev_includes_runtime(path: Path) -> bool:
     """True when the dev requirements file includes the runtime requirements."""
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
-        if line in {"-r requirements.txt", "-r ./requirements.txt"}:
+        if line in _DEV_INCLUDES_RUNTIME:
             return True
     return False
 
@@ -187,13 +193,13 @@ def _parity_problems(runtime: dict[str, str], dev: dict[str, str]) -> list[str]:
     problems = diff_pins(
         "pyproject.toml [project].dependencies",
         runtime,
-        "requirements.txt",
+        _REQUIREMENTS_NAME,
         requirements_pins(REQUIREMENTS_ROOT),
     )
     problems += diff_pins(
         "pyproject.toml [project].dependencies",
         runtime,
-        "scripts/requirements.txt",
+        _SCRIPTS_REQUIREMENTS_LABEL,
         requirements_pins(REQUIREMENTS_TXT),
     )
     problems += diff_pins(
@@ -205,7 +211,7 @@ def _parity_problems(runtime: dict[str, str], dev: dict[str, str]) -> list[str]:
     if not requirements_dev_includes_runtime(REQUIREMENTS_DEV):
         problems.append(
             "scripts/requirements-dev.txt must include "
-            "'-r requirements.txt' so runtime pins install with the dev set"
+            f"'-r {_REQUIREMENTS_NAME}' so runtime pins install with the dev set"
         )
     return problems
 
