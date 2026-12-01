@@ -7,11 +7,14 @@ This contract coordinates numerical regression fixtures across the three
 independent Seatek research repositories without introducing a shared package
 dependency.
 
-| Repository | Owns assertion for |
-| --- | --- |
-| `Seatek_Analysis` | Sensor summary metrics (`first10`, `last5`, `full`, `within_diff`) |
-| `Hydrograph_Versus_Seatek_Sensors_Project` | RM table schema + NAVD88 elevation conversion |
-| `series_correction_project_updated` | Jump, outlier, and gap detection indices |
+Repository ownership of assertions:
+
+- `Seatek_Analysis`: sensor summary metrics
+  (`first10`, `last5`, `full`, `within_diff`)
+- `Hydrograph_Versus_Seatek_Sensors_Project`: RM table schema and NAVD88
+  elevation conversion
+- `series_correction_project_updated`: jump, outlier, and gap detection
+  indices
 
 ## Fixture location
 
