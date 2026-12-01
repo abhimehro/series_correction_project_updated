@@ -30,16 +30,25 @@ def _load_json(name: str) -> dict[str, Any]:
         return json.load(handle)
 
 
+def _expect(condition: bool, message: str = "") -> None:
+    """Fail the calling test when condition is false.
+
+    Codacy flags pytest ``assert`` under ``scripts/tests/`` as
+    assert-in-non-test / B101. Raising ``AssertionError`` keeps pytest
+    failure semantics without the assert keyword.
+    """
+    if not condition:
+        raise AssertionError(message)
+
+
 def test_ref_contract_version() -> None:
     """Contract version and id stay aligned across fixture JSON files."""
     expected = _load_json("expected.json")
     manifest = _load_json("manifest.json")
-    assert expected["contract_version"] == "1.0.0"  # nosec B101
-    assert (  # nosec B101
-        manifest["contract_version"] == expected["contract_version"]
-    )
-    assert manifest["contract_id"] == expected["contract_id"]  # nosec B101
-    assert CONTRACT_DOC.is_file()  # nosec B101
+    _expect(expected["contract_version"] == "1.0.0")
+    _expect(manifest["contract_version"] == expected["contract_version"])
+    _expect(manifest["contract_id"] == expected["contract_id"])
+    _expect(CONTRACT_DOC.is_file())
 
 
 def test_ref_jump_indices() -> None:
@@ -52,7 +61,7 @@ def test_ref_jump_indices() -> None:
         window_size=expected["window_size"],
         threshold=expected["threshold"],
     )
-    assert jumps == expected["indices"]  # nosec B101
+    _expect(jumps == expected["indices"])
 
 
 def test_ref_outlier_indices() -> None:
@@ -65,7 +74,7 @@ def test_ref_outlier_indices() -> None:
         window_size=expected["window_size"],
         threshold=expected["threshold"],
     )
-    assert outliers == expected["indices"]  # nosec B101
+    _expect(outliers == expected["indices"])
 
 
 def test_ref_gap_indices() -> None:
@@ -77,4 +86,4 @@ def test_ref_gap_indices() -> None:
         time_col="Time (Seconds)",
         threshold_factor=expected["threshold_factor"],
     )
-    assert gaps == expected["indices"]  # nosec B101
+    _expect(gaps == expected["indices"])
