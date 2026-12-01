@@ -46,7 +46,6 @@
 - Daily QA & Agentic Review — 2026-10-15 [\#600](https://github.com/abhimehro/series_correction_project_updated/issues/600)
 - Remove hardcoded personal path from pre-push hook [\#598](https://github.com/abhimehro/series_correction_project_updated/issues/598)
 - Default river-mile map overrides inline SENSOR\_TO\_RIVER silently [\#597](https://github.com/abhimehro/series_correction_project_updated/issues/597)
-- Fix fail-open path traversal guard when loaders is unavailable [\#596](https://github.com/abhimehro/series_correction_project_updated/issues/596)
 - Daily QA & Agentic Review — 2026-10-14 [\#594](https://github.com/abhimehro/series_correction_project_updated/issues/594)
 - Daily QA & Agentic Review — 2026-10-13 [\#591](https://github.com/abhimehro/series_correction_project_updated/issues/591)
 - Daily QA & Agentic Review — 2026-10-12 [\#588](https://github.com/abhimehro/series_correction_project_updated/issues/588)
@@ -161,6 +160,7 @@
 **Merged pull requests:**
 
 - chore\(deps-dev\): bump pylint from 4.1.3 to 4.1.4 in /scripts [\#687](https://github.com/abhimehro/series_correction_project_updated/pull/687) ([dependabot[bot]](https://github.com/apps/dependabot))
+- docs: align the example notebook with CLI outputs [\#679](https://github.com/abhimehro/series_correction_project_updated/pull/679) ([cursor[bot]](https://github.com/apps/cursor))
 - test: boundary tests for batch filename/year parsing and detect\_outliers; fix Y00 year wrap [\#675](https://github.com/abhimehro/series_correction_project_updated/pull/675) ([abhimehro](https://github.com/abhimehro))
 - 🛡️ Sentinel: \[HIGH\] Neutralize DDE command injection in spreadsheets [\#671](https://github.com/abhimehro/series_correction_project_updated/pull/671) ([abhimehro](https://github.com/abhimehro))
 - ⚡ Bolt: optimize CUSUM accumulation loop in detect\_jumps [\#669](https://github.com/abhimehro/series_correction_project_updated/pull/669) ([abhimehro](https://github.com/abhimehro))
