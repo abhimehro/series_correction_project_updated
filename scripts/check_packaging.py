@@ -39,7 +39,10 @@ REQUIREMENTS_DEV = REPO_ROOT / "scripts" / "requirements-dev.txt"
 # Core scientific runtime; packaging must never install without these pins.
 REQUIRED_CORE = frozenset({"pandas", "numpy", "openpyxl"})
 
-_PIN_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([^\s;#]+)")
+# Bare ``name==version`` only: no extras, markers, URLs, or PEP 440 wildcards.
+_EXACT_PIN_RE = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*==\s*([0-9A-Za-z][0-9A-Za-z._+]*)\s*$"
+)
 
 _FIX_HINT = (
     f"Fix by aligning == pins across pyproject.toml, {_REQUIREMENTS_NAME}, and "
@@ -63,14 +66,13 @@ def _normalize(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def _requirement_name(spec: str) -> tuple[str, str | None]:
-    """Split a PEP 508 ``name==version`` (or bare name) into name + version."""
+def _parse_exact_pin(spec: str) -> tuple[str, str]:
+    """Parse a bare ``name==version`` pin; reject markers, extras, wildcards."""
     cleaned = spec.strip()
-    match = _PIN_RE.match(cleaned)
-    if match:
-        return _normalize(match.group(1)), match.group(2)
-    name = re.split(r"[<>=!~;\s\[]", cleaned, maxsplit=1)[0]
-    return _normalize(name), None
+    match = _EXACT_PIN_RE.fullmatch(cleaned)
+    if match is None:
+        raise ValueError(f"must use an exact == pin without markers/extras: '{spec}'")
+    return _normalize(match.group(1)), match.group(2)
 
 
 def _collect_exact_pins(entries: object, *, source: str, label: str) -> dict[str, str]:
@@ -81,11 +83,10 @@ def _collect_exact_pins(entries: object, *, source: str, label: str) -> dict[str
     for item in entries:
         if not isinstance(item, str):
             raise ValueError(f"{source}: {label} entries must be strings")
-        name, version = _requirement_name(item)
-        if version is None:
-            raise ValueError(
-                f"{source}: {label} entry '{item}' must use an exact == pin"
-            )
+        try:
+            name, version = _parse_exact_pin(item)
+        except ValueError as exc:
+            raise ValueError(f"{source}: {label} entry {exc}") from exc
         pins[name] = version
     return pins
 
@@ -119,17 +120,33 @@ def pyproject_dependency_pins(path: Path) -> tuple[dict[str, str], dict[str, str
     return runtime, dev
 
 
-def requirements_pins(path: Path) -> dict[str, str]:
-    """Return {normalized_name: version} for ``name==version`` lines."""
+def requirements_pins(
+    path: Path,
+    *,
+    label: str,
+    allowed_includes: frozenset[str] = frozenset(),
+) -> tuple[dict[str, str], list[str]]:
+    """Parse a requirements mirror; reject non-exact pins and unexpected includes."""
     pins: dict[str, str] = {}
+    problems: list[str] = []
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
+        if not line:
             continue
-        match = _PIN_RE.match(line)
-        if match:
-            pins[_normalize(match.group(1))] = match.group(2)
-    return pins
+        if line.startswith("-"):
+            if line in allowed_includes:
+                continue
+            problems.append(f"{label}: unsupported requirements directive '{line}'")
+            continue
+        try:
+            name, version = _parse_exact_pin(line)
+        except ValueError:
+            problems.append(
+                f"{label}: unsupported or non-exact requirement '{line}'"
+            )
+            continue
+        pins[name] = version
+    return pins, problems
 
 
 def requirements_dev_includes_runtime(path: Path) -> bool:
@@ -188,25 +205,44 @@ def _missing_file_problems() -> list[str]:
     ]
 
 
+class _MirrorSpec(NamedTuple):
+    """Path/label (+ optional -r allowlist) for one requirements mirror."""
+
+    path: Path
+    label: str
+    allowed_includes: frozenset[str] = frozenset()
+
+
+def _mirror_and_diff(
+    left_label: str,
+    left: dict[str, str],
+    mirror: _MirrorSpec,
+) -> list[str]:
+    """Parse one mirror and diff it against the authoritative pin map."""
+    right, parse_problems = requirements_pins(
+        mirror.path,
+        label=mirror.label,
+        allowed_includes=mirror.allowed_includes,
+    )
+    return parse_problems + diff_pins(left_label, left, mirror.label, right)
+
+
 def _parity_problems(runtime: dict[str, str], dev: dict[str, str]) -> list[str]:
     """Compare pyproject pins against every requirements mirror."""
-    problems = diff_pins(
+    problems = _mirror_and_diff(
         "pyproject.toml [project].dependencies",
         runtime,
-        _REQUIREMENTS_NAME,
-        requirements_pins(REQUIREMENTS_ROOT),
+        _MirrorSpec(REQUIREMENTS_ROOT, _REQUIREMENTS_NAME),
     )
-    problems += diff_pins(
+    problems += _mirror_and_diff(
         "pyproject.toml [project].dependencies",
         runtime,
-        _SCRIPTS_REQUIREMENTS_LABEL,
-        requirements_pins(REQUIREMENTS_TXT),
+        _MirrorSpec(REQUIREMENTS_TXT, _SCRIPTS_REQUIREMENTS_LABEL),
     )
-    problems += diff_pins(
+    problems += _mirror_and_diff(
         "pyproject.toml [project.optional-dependencies].dev",
         dev,
-        "scripts/requirements-dev.txt",
-        requirements_pins(REQUIREMENTS_DEV),
+        _MirrorSpec(REQUIREMENTS_DEV, "scripts/requirements-dev.txt", _DEV_INCLUDES_RUNTIME),
     )
     if not requirements_dev_includes_runtime(REQUIREMENTS_DEV):
         problems.append(

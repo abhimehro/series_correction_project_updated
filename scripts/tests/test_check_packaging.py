@@ -141,6 +141,64 @@ dev = ["pytest==9.2.0"]
     assert any("must use an exact == pin" in p for p in problems)
 
 
+def test_wildcard_pin_rejected(packaging_paths: Path) -> None:
+    """PEP 440 wildcards must not count as exact == pins (Sinatra P1)."""
+    runtime = "pandas==2.3.3\nnumpy==2.*\nopenpyxl==3.1.5\n"
+    _write(
+        cp.PYPROJECT,
+        """
+[project]
+name = "demo"
+dependencies = [
+  "pandas==2.3.3",
+  "numpy==2.*",
+  "openpyxl==3.1.5",
+]
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+""".lstrip(),
+    )
+    _write(cp.REQUIREMENTS_ROOT, runtime)
+    _write(cp.REQUIREMENTS_TXT, runtime)
+    problems = cp.collect_problems()
+    assert any("exact == pin" in p and "numpy==2.*" in p for p in problems)
+    assert cp.main() == 1
+
+
+def test_environment_marker_rejected(packaging_paths: Path) -> None:
+    """Markers must not be silently stripped from pins (Sinatra P1)."""
+    marked = 'numpy==2.2.6; python_version < "3.10"'
+    _write(
+        cp.REQUIREMENTS_TXT,
+        f"pandas==2.3.3\n{marked}\nopenpyxl==3.1.5\n",
+    )
+    problems = cp.collect_problems()
+    assert any("non-exact requirement" in p and marked in p for p in problems)
+    assert cp.main() == 1
+
+
+def test_nonexact_mirror_line_rejected(packaging_paths: Path) -> None:
+    """Extra non-exact mirror lines must fail closed (Sinatra P1)."""
+    _write(
+        cp.REQUIREMENTS_TXT,
+        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\nrequests>=2\n",
+    )
+    problems = cp.collect_problems()
+    assert any("non-exact requirement" in p and "requests>=2" in p for p in problems)
+    assert cp.main() == 1
+
+
+def test_unexpected_requirements_include_rejected(packaging_paths: Path) -> None:
+    """Unexpected -r includes must fail closed (Sinatra P1)."""
+    _write(
+        cp.REQUIREMENTS_TXT,
+        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\n-r extra.txt\n",
+    )
+    problems = cp.collect_problems()
+    assert any("unsupported requirements directive" in p and "-r extra.txt" in p for p in problems)
+    assert cp.main() == 1
+
+
 def test_package_only_on_one_side_fails(packaging_paths: Path) -> None:
     """Asymmetric pin sets (present on only one side) must fail closed."""
     _write(

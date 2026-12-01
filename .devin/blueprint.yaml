@@ -40,7 +40,7 @@ knowledge:
   - name: build
     contents: |
       .venv/bin/python scripts/check_packaging.py
-      .venv/bin/python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['name'])"
+      .venv/bin/python -c "import importlib.util as u; t=__import__('tomllib' if u.find_spec('tomllib') else 'tomli'); print(t.load(open('pyproject.toml','rb'))['project']['name'])"
       .venv/bin/python -m py_compile scripts/*.py
   - name: lint
     contents: |
