@@ -105,19 +105,26 @@ providing a consistent and efficient way to improve data quality.
    # conda activate seatek_corr
    ```
 
-3. **Install the package and its dependencies:** For normal use, install the
-   pinned runtime requirements first, then the project itself:
+3. **Install the package and its dependencies:** Runtime pins are declared in
+   `pyproject.toml` (authoritative). For normal use:
+
+   ```bash
+   pip install .
+   ```
+
+   Or install the mirrored pin file first (kept in lockstep by CI):
 
    ```bash
    pip install -r scripts/requirements.txt
    pip install .
    ```
 
-   For development (tests, linting, etc.), install the dev requirements:
+   For development (tests, linting, etc.):
 
    ```bash
    pip install -r scripts/requirements-dev.txt
    pip install -e .
+   # equivalent: pip install -e ".[dev]"
    ```
 
    _(The `-e` flag installs the project in "editable" mode, meaning changes to
@@ -261,10 +268,10 @@ series_correction_project_updated/
 │   ├── series_correction_cli.py
 │   ├── config.json           # Default configuration
 │   ├── river_mile_map.json   # Default mapping
-│   ├── requirements.txt      # Runtime dependencies (exact pins)
-│   ├── requirements-dev.txt  # Dev/test/lint dependencies
+│   ├── requirements.txt      # Runtime pin mirror (exact ==)
+│   ├── requirements-dev.txt  # Dev/test/lint pin mirror
+│   ├── check_packaging.py    # Fail-closed packaging / pin parity gate
 │   └── tests/                # Primary unit/integration suite (pytest)
-│   # (Add other test files like test_processor.py here)
 │
 ├── docs/                     # Documentation files
 │   ├── correction_methodology.md
@@ -277,7 +284,8 @@ series_correction_project_updated/
 ├── .gitignore
 ├── LICENSE
 ├── README.md                 # This file
-└── setup.py                  # Installation script
+├── pyproject.toml            # Authoritative packaging + dependency pins
+└── setup.py                  # Thin setuptools stub (reads pyproject.toml)
 ```
 
 ## Testing
@@ -363,12 +371,11 @@ Based on the audit report and potential enhancements:
   Add more examples and tutorials (Jupyter Notebooks).
 - **Performance**: Profile and optimize processing for very large datasets if
   needed.
-- **Packaging**: Consider using pyproject.toml for modern packaging standards.
-  Until then, runtime stays on `setup.py` + `scripts/requirements.txt`.
-- **Dependency Pinning**: Runtime and dev dependencies are pinned with exact
-  `==` versions in `scripts/requirements.txt` and
-  `scripts/requirements-dev.txt`. Hold `pandas==2.3.3` (do not merge Dependabot
-  3.x) until the spike in issue #430 is decided.
+- **Packaging**: `pyproject.toml` is the authoritative packaging definition.
+  `scripts/requirements*.txt` are pip-install mirrors; CI runs
+  `scripts/check_packaging.py` and fails closed on missing metadata or pin
+  drift. Hold `pandas==2.3.3` (do not merge Dependabot 3.x) until a 3.x spike
+  is decided.
 
 ## Workflow for Efficient Batch Processing, QA, and Visualization Updates (2025)
 

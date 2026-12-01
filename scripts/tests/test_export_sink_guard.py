@@ -30,7 +30,8 @@ EXCLUDE_DIRS = {
 # they have been reviewed and do not write attacker-controlled cell values.
 ALLOWED_OPENPYXL_FILES = {
     "generate_summary.py",  # loads workbook, styles/chart/saves; no cell.value writes
-    "setup.py",  # dependency declaration only
+    "setup.py",  # packaging stub only (deps live in pyproject.toml)
+    "check_packaging.py",  # names openpyxl as a required pin; no I/O
 }
 
 SINK_PATTERNS = {

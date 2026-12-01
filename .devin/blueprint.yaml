@@ -39,7 +39,8 @@ maintenance: |
 knowledge:
   - name: build
     contents: |
-      .venv/bin/python setup.py --name
+      .venv/bin/python scripts/check_packaging.py
+      .venv/bin/python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['name'])"
       .venv/bin/python -m py_compile scripts/*.py
   - name: lint
     contents: |
@@ -53,7 +54,7 @@ knowledge:
       Full suite passes (152 tests, verified on the VM's Homebrew Python 3.12).
   - name: python-version
     contents: |
-      Deps live in the repo-local .venv (Homebrew Python 3.12 on the VM); CI additionally validates 3.10/3.11, and all pinned versions support 3.10-3.13. Runtime dependencies (pandas, numpy, openpyxl) are pinned with exact versions in scripts/requirements.txt; dev/test/lint tools live in scripts/requirements-dev.txt. setup.py only installs the runtime set.
+      Deps live in the repo-local .venv (Homebrew Python 3.12 on the VM); CI additionally validates 3.10/3.11, and all pinned versions support 3.10-3.13. Authoritative pins are in pyproject.toml; scripts/requirements*.txt are mirrors gated by scripts/check_packaging.py. pip install . installs the runtime set only.
 
 runs-on: macos
 # One-time setup (e.g., install system tools, global CLIs).

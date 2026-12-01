@@ -1,6 +1,8 @@
-# Core runtime dependencies (pinned for supply-chain reproducibility)
+# Runtime dependency mirror of pyproject.toml [project].dependencies
+# Authoritative pins: pyproject.toml. Keep this file in exact lockstep
+# (CI: scripts/check_packaging.py).
 
-# pandas 2.3.3: latest 2.x line with wheels for Python 3.10+
+# pandas 2.3.3: hold on 2.x until a 3.x spike is decided
 pandas==2.3.3
 
 # numpy 2.2.6: latest 2.2.x supporting Python 3.10-3.13
