@@ -30,14 +30,9 @@ def _load_json(name: str) -> dict[str, Any]:
         return json.load(handle)
 
 
+# Codacy flags pytest assert under scripts/tests/; raise instead of assert.
 def _expect(condition: bool, message: str = "") -> None:
-    """
-    Fail the calling test when condition is false.
-
-    Codacy flags pytest ``assert`` under ``scripts/tests/`` as
-    assert-in-non-test / B101. Raising ``AssertionError`` keeps pytest
-    failure semantics without the assert keyword.
-    """
+    """Fail the calling test when condition is false."""
     if not condition:
         raise AssertionError(message)
 
