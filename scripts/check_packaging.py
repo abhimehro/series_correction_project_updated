@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 try:
     import tomllib
@@ -134,22 +135,23 @@ def requirements_dev_includes_runtime(path: Path) -> bool:
     return False
 
 
-def _pin_problem(
-    name: str,
-    left_label: str,
-    left: dict[str, str],
-    right_label: str,
-    right: dict[str, str],
-) -> str | None:
+class _PinSide(NamedTuple):
+    """One side of a pin comparison: human label + normalized name→version map."""
+
+    label: str
+    pins: dict[str, str]
+
+
+def _pin_problem(name: str, left: _PinSide, right: _PinSide) -> str | None:
     """Describe one asymmetric or mismatched pin, or None when aligned."""
-    if name not in left:
-        return f"{name}: only in {right_label} ({right[name]})"
-    if name not in right:
-        return f"{name}: only in {left_label} ({left[name]})"
-    if left[name] != right[name]:
+    if name not in left.pins:
+        return f"{name}: only in {right.label} ({right.pins[name]})"
+    if name not in right.pins:
+        return f"{name}: only in {left.label} ({left.pins[name]})"
+    if left.pins[name] != right.pins[name]:
         return (
-            f"{name}: {left_label} has {left[name]}, "
-            f"{right_label} has {right[name]}"
+            f"{name}: {left.label} has {left.pins[name]}, "
+            f"{right.label} has {right.pins[name]}"
         )
     return None
 
@@ -161,9 +163,11 @@ def diff_pins(
     right: dict[str, str],
 ) -> list[str]:
     """Report asymmetric or mismatched pins between two manifests."""
+    left_side = _PinSide(left_label, left)
+    right_side = _PinSide(right_label, right)
     problems: list[str] = []
     for name in sorted(set(left) | set(right)):
-        problem = _pin_problem(name, left_label, left, right_label, right)
+        problem = _pin_problem(name, left_side, right_side)
         if problem:
             problems.append(problem)
     return problems

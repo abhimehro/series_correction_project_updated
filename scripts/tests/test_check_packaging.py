@@ -141,6 +141,74 @@ dev = ["pytest==9.2.0"]
     assert any("must use an exact == pin" in p for p in problems)
 
 
+def test_package_only_on_one_side_fails(packaging_paths: Path) -> None:
+    """Asymmetric pin sets (present on only one side) must fail closed."""
+    _write(
+        cp.REQUIREMENTS_TXT,
+        "pandas==2.3.3\nnumpy==2.2.6\nopenpyxl==3.1.5\nscipy==1.15.0\n",
+    )
+    problems = cp.collect_problems()
+    assert any("scipy:" in p and "only in" in p for p in problems)
+
+    _write(
+        cp.REQUIREMENTS_TXT,
+        "pandas==2.3.3\nnumpy==2.2.6\n",
+    )
+    problems = cp.collect_problems()
+    assert any("openpyxl:" in p and "only in" in p for p in problems)
+
+
+def test_malformed_pyproject_tables_fail(packaging_paths: Path) -> None:
+    """Invalid dependency table shapes must surface as collect_problems errors."""
+    _write(
+        cp.PYPROJECT,
+        """
+name = "demo"
+dependencies = ["pandas==2.3.3"]
+""".lstrip(),
+    )
+    problems = cp.collect_problems()
+    assert any("missing [project] table" in p for p in problems)
+
+    _write(
+        cp.PYPROJECT,
+        """
+[project]
+name = "demo"
+dependencies = "pandas==2.3.3"
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+""".lstrip(),
+    )
+    problems = cp.collect_problems()
+    assert any("must be a list of requirement strings" in p for p in problems)
+
+    _write(
+        cp.PYPROJECT,
+        """
+[project]
+name = "demo"
+dependencies = ["pandas==2.3.3", 12]
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+""".lstrip(),
+    )
+    problems = cp.collect_problems()
+    assert any("entries must be strings" in p for p in problems)
+
+    _write(
+        cp.PYPROJECT,
+        """
+[project]
+name = "demo"
+dependencies = ["pandas==2.3.3", "numpy==2.2.6", "openpyxl==3.1.5"]
+optional-dependencies = ["pytest==9.2.0"]
+""".lstrip(),
+    )
+    problems = cp.collect_problems()
+    assert any("[project.optional-dependencies] must be a table" in p for p in problems)
+
+
 def test_repo_packaging_currently_passes() -> None:
     """Integration: the checked-in manifests must satisfy the gate."""
     assert cp.collect_problems() == []
