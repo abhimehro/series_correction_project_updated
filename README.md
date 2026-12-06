@@ -105,19 +105,26 @@ providing a consistent and efficient way to improve data quality.
    # conda activate seatek_corr
    ```
 
-3. **Install the package and its dependencies:** For normal use, install the
-   pinned runtime requirements first, then the project itself:
+3. **Install the package and its dependencies:** Runtime pins are declared in
+   `pyproject.toml` (authoritative). For normal use:
+
+   ```bash
+   pip install .
+   ```
+
+   Or install the mirrored pin file first (kept in lockstep by CI):
 
    ```bash
    pip install -r scripts/requirements.txt
    pip install .
    ```
 
-   For development (tests, linting, etc.), install the dev requirements:
+   For development (tests, linting, etc.):
 
    ```bash
    pip install -r scripts/requirements-dev.txt
    pip install -e .
+   # equivalent: pip install -e ".[dev]"
    ```
 
    _(The `-e` flag installs the project in "editable" mode, meaning changes to
@@ -150,6 +157,8 @@ options:
 Logging writes to `processing_log.txt` in the working directory. Configuration
 defaults come from `scripts/config.json` (loaded by the batch processor); there
 are no `--config` / `--output` / `--log` CLI flags today.
+The command exits with status 1 if any file fails; the summary CSV is written
+to the output directory.
 
 **Example: Process Series 26 data between river miles 53.0 and 54.0 for the
 years 1995 to 2014.**
@@ -196,8 +205,9 @@ include:
   `RAW_DATA_DIR` in the config, or the `./data/` directory by default.
 - **Filename Pattern**: Files must follow the pattern `S<series>_Y<index>.txt`,
   where `<series>` is the series number (e.g., 26) and `<index>` is a
-  zero-padded sequential index representing the year within the processing range
-  (e.g., Y01 for the first year, Y02 for the second, etc.).
+  zero-padded year index anchored to the data's base year: Y01 = 1995
+  (configurable via `base_year` in config, or an explicit `year_index_map`),
+  Y02 = 1996, etc.
 - **File Format**: Text files (.txt).
 - **Content**: Space or tab-delimited columns. Must contain at least a time
   column and one numeric sensor value column. Header rows are typically absent
@@ -258,10 +268,10 @@ series_correction_project_updated/
 │   ├── series_correction_cli.py
 │   ├── config.json           # Default configuration
 │   ├── river_mile_map.json   # Default mapping
-│   ├── requirements.txt      # Runtime dependencies (exact pins)
-│   ├── requirements-dev.txt  # Dev/test/lint dependencies
+│   ├── requirements.txt      # Runtime pin mirror (exact ==)
+│   ├── requirements-dev.txt  # Dev/test/lint pin mirror
+│   ├── check_packaging.py    # Fail-closed packaging / pin parity gate
 │   └── tests/                # Primary unit/integration suite (pytest)
-│   # (Add other test files like test_processor.py here)
 │
 ├── docs/                     # Documentation files
 │   ├── correction_methodology.md
@@ -274,7 +284,9 @@ series_correction_project_updated/
 ├── .gitignore
 ├── LICENSE
 ├── README.md                 # This file
-└── setup.py                  # Installation script
+├── pyproject.toml            # Authoritative packaging + dependency pins
+├── requirements.txt          # Root runtime pin lock mirror (exact ==)
+└── setup.py                  # Thin setuptools stub (reads pyproject.toml)
 ```
 
 ## Testing
@@ -360,12 +372,11 @@ Based on the audit report and potential enhancements:
   Add more examples and tutorials (Jupyter Notebooks).
 - **Performance**: Profile and optimize processing for very large datasets if
   needed.
-- **Packaging**: Consider using pyproject.toml for modern packaging standards.
-  Until then, runtime stays on `setup.py` + `scripts/requirements.txt`.
-- **Dependency Pinning**: Runtime and dev dependencies are pinned with exact
-  `==` versions in `scripts/requirements.txt` and
-  `scripts/requirements-dev.txt`. Hold `pandas==2.3.3` (do not merge Dependabot
-  3.x) until the spike in issue #430 is decided.
+- **Packaging**: `pyproject.toml` is the authoritative packaging definition.
+  `scripts/requirements*.txt` are pip-install mirrors; CI runs
+  `scripts/check_packaging.py` and fails closed on missing metadata or pin
+  drift. Hold `pandas==2.3.3` (do not merge Dependabot 3.x) until a 3.x spike
+  is decided.
 
 ## Workflow for Efficient Batch Processing, QA, and Visualization Updates (2025)
 
