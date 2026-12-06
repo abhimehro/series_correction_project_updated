@@ -22,6 +22,14 @@ specified in `value_col` or auto-detected as the first numeric column excluding
 the time column. _Sorting_: Data is sorted by the time column to ensure
 sequential processing.
 
+## Scientific reference fixtures
+
+Coordinated numerical regression fixtures (shared contract with Seatek Analysis
+and Hydrograph vs Seatek) live under `tests/fixtures/scientific-reference/v1/`
+and are documented in
+[scientific-reference-contract.md](scientific-reference-contract.md).
+Tests: `.venv/bin/python -m pytest scripts/tests/test_scientific_reference.py`.
+
 ## 2. Discontinuity Detection and Correction Pipeline
 
 The core logic in `processor.py` applies these steps sequentially to

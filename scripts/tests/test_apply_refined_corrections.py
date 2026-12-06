@@ -224,7 +224,7 @@ def test_load_identified_outliers_missing_columns(tmp_path, capsys, test_case):
     pd.DataFrame(data).to_csv(csv_file, index=False)
 
     with pytest.raises(OutlierLoadError):
-        load_identified_outliers(str(csv_file))
+        load_identified_outliers(str(csv_file), base_dir=str(tmp_path))
 
     captured = capsys.readouterr()
     assert f"{expected_error_fragment} {csv_file}." in captured.out
@@ -394,6 +394,8 @@ def _patch_main_paths(monkeypatch, tmp_path, csv_path):
     """Set main() paths to temporary test files."""
     data_dir = tmp_path / "raw"
     data_dir.mkdir(exist_ok=True)
+    # Containment defaults to the repo root; point it at tmp_path for tests.
+    monkeypatch.setattr(correction_module, "_PROJECT_ROOT", str(tmp_path))
     monkeypatch.setattr(correction_module, "YTY_DIFF_CSV_PATH", str(csv_path))
     monkeypatch.setattr(correction_module, "DATA_DIR", str(data_dir))
     monkeypatch.setattr(
