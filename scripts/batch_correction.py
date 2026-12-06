@@ -443,8 +443,9 @@ def _load_and_enrich_config(config_path):
     return config_data
 
 
-def _resolve_contained_river_map_path(rm_map_path):
-    """Return a cwd-contained river-map path, or None when invalid (CWE-22).
+def _safe_rm_map_path(rm_map_path):
+    """
+    Return a cwd-contained river-map path, or None when invalid (CWE-22).
 
     Fail closed on traversal, cross-root paths, and non-string / null-byte
     values so enrichment is skipped instead of aborting the batch run.
@@ -468,7 +469,7 @@ def _resolve_contained_river_map_path(rm_map_path):
 def _enrich_config_with_river_mappings(config_data):
     """Enrich configuration with river mile mappings if available."""
     rm_map_path = config_data.get("RIVER_MILE_MAP_PATH", "scripts/river_mile_map.csv")
-    resolved = _resolve_contained_river_map_path(rm_map_path)
+    resolved = _safe_rm_map_path(rm_map_path)
     if resolved is None or not os.path.isfile(resolved):
         return
     rm_df = pd.read_csv(resolved)
