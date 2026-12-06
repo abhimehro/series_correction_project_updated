@@ -15,17 +15,34 @@ class OutlierLoadError(Exception):
     """Raised when the outlier CSV cannot be loaded or lacks required columns."""
 
 
-# Define directories (adjust paths if your local structure is different)
-DATA_DIR = "../data"  # Updated path
-# The script will generate corrected files in a new directory
-CORRECTED_OUTPUT_DIR = "../corrected_output_refined_shift"  # Updated path
-# The script will generate a log file
-CORRECTION_LOG_PATH = "../correction_log_refined_shift.csv"  # Updated path
-
-# --- Load Identified Outliers ---
-YTY_DIFF_CSV_PATH = (
-    "../Seatek_Analysis_Summary.xlsx - Year-to-Year Differences.csv"  # Updated path
+# Paths are anchored to the repository root so normal runs from the project
+# root stay inside the containment boundary (CWE-22).
+_PROJECT_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+DATA_DIR = os.path.join(_PROJECT_ROOT, "data")
+CORRECTED_OUTPUT_DIR = os.path.join(_PROJECT_ROOT, "corrected_output_refined_shift")
+CORRECTION_LOG_PATH = os.path.join(
+    _PROJECT_ROOT, "correction_log_refined_shift.csv"
 )
+YTY_DIFF_CSV_PATH = os.path.join(
+    _PROJECT_ROOT,
+    "Seatek_Analysis_Summary.xlsx - Year-to-Year Differences.csv",
+)
+
+
+def _validate_contained_path(path, base_dir=None):
+    """Reject paths that escape base_dir before any filesystem probe (CWE-22)."""
+    # SECURITY: contain reads/writes to an explicit root; no temp-dir allowlist.
+    # Defaults to the repository root; tests pass an explicit temporary base_dir.
+    root = os.path.realpath(_PROJECT_ROOT if base_dir is None else base_dir)
+    resolved = os.path.realpath(path)
+    try:
+        contained = os.path.commonpath([root, resolved]) == root
+    except ValueError:
+        # Cross-drive / incomparable roots are treated as not contained.
+        contained = False
+    if not contained:
+        raise ValueError("Path traversal detected")
+    return resolved
 
 
 def calculate_non_zero_average(series):
@@ -52,16 +69,19 @@ def find_sensor_columns(columns):
     ]
 
 
-def _read_outlier_csv(csv_path):
+def _read_outlier_csv(csv_path, display_path=None):
     """Read the outlier CSV and normalize file-loading errors."""
+    shown_path = display_path if display_path is not None else csv_path
     try:
         return pd.read_csv(csv_path)
     except FileNotFoundError as exc:
-        print(f"Error: The file '{csv_path}' was not found.")
-        raise OutlierLoadError(f"Error: The file '{csv_path}' was not found.") from exc
+        print(f"Error: The file '{shown_path}' was not found.")
+        raise OutlierLoadError(
+            f"Error: The file '{shown_path}' was not found."
+        ) from exc
     except Exception as exc:
         logging.exception(
-            "An unexpected error occurred while loading outliers from %s", csv_path
+            "An unexpected error occurred while loading outliers from %s", shown_path
         )
         print("An unexpected error occurred while loading outliers.")
         raise OutlierLoadError(
@@ -108,31 +128,34 @@ def _filter_outliers(outlier_df, sensor_cols):
     return outliers_df
 
 
-def load_identified_outliers(csv_path):
+def load_identified_outliers(csv_path, base_dir=None):
     """Loads and melts the year-to-year differences CSV to identify outliers."""
-    df_yty_diff = _read_outlier_csv(csv_path)
+    safe_csv_path = _validate_contained_path(csv_path, base_dir=base_dir)
+    df_yty_diff = _read_outlier_csv(safe_csv_path, display_path=csv_path)
     sensor_cols = _require_outlier_columns(df_yty_diff, csv_path)
     return _filter_outliers(df_yty_diff, sensor_cols)
 
 
-def build_raw_file_map(data_dir):
+def _is_raw_series_file(file_name):
+    return file_name.startswith("S") and "_Y" in file_name and file_name.endswith(".txt")
+
+
+def build_raw_file_map(data_dir, base_dir=None):
     """Creates a mapping of series and year number to raw data file paths."""
+    safe_data_dir = _validate_contained_path(data_dir, base_dir=base_dir)
     raw_file_map = {}
-    all_raw_files = [
-        os.path.join(data_dir, f)
-        for f in os.listdir(data_dir)
-        if f.startswith("S") and "_Y" in f and f.endswith(".txt")
-    ]
     file_pattern = re.compile(r"(S\d+)_Y(\d+)\.txt")
-    for raw_file_path in all_raw_files:
-        file_name = os.path.basename(raw_file_path)
+    for file_name in os.listdir(safe_data_dir):
+        if not _is_raw_series_file(file_name):
+            continue
         file_match = file_pattern.match(file_name)
-        if file_match:
-            series_id = file_match.group(1)
-            year_num = int(file_match.group(2))
-            if series_id not in raw_file_map:
-                raw_file_map[series_id] = {}
-            raw_file_map[series_id][year_num] = raw_file_path
+        if not file_match:
+            continue
+        series_id = file_match.group(1)
+        year_num = int(file_match.group(2))
+        if series_id not in raw_file_map:
+            raw_file_map[series_id] = {}
+        raw_file_map[series_id][year_num] = os.path.join(safe_data_dir, file_name)
     return raw_file_map
 
 
