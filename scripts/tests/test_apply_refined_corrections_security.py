@@ -35,7 +35,7 @@ def test_load_identified_outliers_generic_exception_logs_exception(
     assert "Database read failure" not in captured.out
 
 
-def test_load_identified_outliers_path_traversal(tmp_path, monkeypatch):
+def test_outlier_csv_path_escape(tmp_path):
     """Reject outlier CSV paths that escape the allowed base directory."""
     base_dir = tmp_path / "app"
     base_dir.mkdir()
@@ -46,7 +46,7 @@ def test_load_identified_outliers_path_traversal(tmp_path, monkeypatch):
         load_identified_outliers(str(outside), base_dir=str(base_dir))
 
 
-def test_build_raw_file_map_path_traversal(tmp_path):
+def test_raw_map_path_escape(tmp_path):
     """Reject data_dir paths that escape the allowed base directory."""
     base_dir = tmp_path / "app"
     base_dir.mkdir()
@@ -57,7 +57,7 @@ def test_build_raw_file_map_path_traversal(tmp_path):
         build_raw_file_map(str(outside), base_dir=str(base_dir))
 
 
-def test_load_identified_outliers_contained_path(tmp_path):
+def test_outlier_csv_path_ok(tmp_path):
     """Allow outlier CSV reads that stay inside the allowed base directory."""
     csv_file = tmp_path / "outliers.csv"
     pd.DataFrame(
@@ -68,13 +68,26 @@ def test_load_identified_outliers_contained_path(tmp_path):
     assert len(outliers) == 1
 
 
-def test_build_raw_file_map_contained_path(tmp_path):
+def test_raw_map_path_ok(tmp_path):
     """Allow data_dir listings that stay inside the allowed base directory."""
     data_dir = tmp_path / "data"
     data_dir.mkdir()
+    (data_dir / "notes.txt").write_text("ignore\n")
+    (data_dir / "S26_Yxx.txt").write_text("bad pattern\n")
     (data_dir / "S26_Y01.txt").write_text("1.0 2.0\n")
 
     file_map = build_raw_file_map(str(data_dir), base_dir=str(tmp_path))
     assert "S26" in file_map
     assert 1 in file_map["S26"]
     assert os.path.basename(file_map["S26"][1]) == "S26_Y01.txt"
+
+
+def test_commonpath_value_error_is_traversal(monkeypatch, tmp_path):
+    """Treat incomparable roots from commonpath as path traversal."""
+    from scripts import apply_refined_corrections as mod
+
+    monkeypatch.setattr(
+        mod.os.path, "commonpath", lambda _paths: (_ for _ in ()).throw(ValueError())
+    )
+    with pytest.raises(ValueError, match="Path traversal detected"):
+        mod._validate_contained_path(str(tmp_path / "x.csv"), base_dir=str(tmp_path))
