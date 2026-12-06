@@ -6,6 +6,13 @@ import pytest
 from scripts.loaders import load_config
 
 
+# Codacy flags pytest assert under scripts/tests/; raise instead of assert.
+def _expect(condition: bool, message: str = "") -> None:
+    """Fail the calling test when condition is false."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def test_load_config_valid_path(tmp_path, monkeypatch):
     # Mock os.getcwd() to be the tmp_path so the traversal check passes
     monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
@@ -15,7 +22,7 @@ def test_load_config_valid_path(tmp_path, monkeypatch):
     config_file.write_text(json.dumps(config_data))
 
     loaded = load_config(str(config_file))
-    assert loaded == config_data
+    _expect(loaded == config_data)
 
 
 def test_load_config_path_traversal():
@@ -28,9 +35,10 @@ def test_load_config_path_traversal():
 
 
 def test_load_config_file_not_found(tmp_path, monkeypatch):
+    """Missing in-tree configs raise a path-free FileNotFoundError (CWE-209)."""
     monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
     non_existent = tmp_path / "non_existent.json"
     with pytest.raises(FileNotFoundError, match="Config file not found") as raised:
         load_config(str(non_existent))
     # SECURITY: generic message only — no absolute path leak (CWE-209).
-    assert str(non_existent) not in str(raised.value)
+    _expect(str(non_existent) not in str(raised.value))
