@@ -104,18 +104,18 @@ def test_commonpath_fail_closed(monkeypatch, tmp_path):
         load_identified_outliers(str(outside_target), base_dir=str(tmp_path))
 
 
-@patch("scripts.apply_refined_corrections.logging.exception")
-def test_load_raw_dataframes_logs_and_skips_failed_files(mock_log_exception):
+@patch("scripts.apply_refined_corrections.logger.exception")
+def test_load_raw_skips_failed(mock_log_exception):
     """Failed raw reads are logged and omitted instead of crashing the batch."""
     raw_file_map = {"S26": {1: "missing_raw_file.txt", 2: "also_missing.txt"}}
     result = load_raw_dataframes(raw_file_map)
-    _expect(result == {})
+    _expect(not result)
     _expect(mock_log_exception.call_count == 2)
     logged = " ".join(str(call.args[1]) for call in mock_log_exception.call_args_list)
     _expect("missing_raw_file.txt" in logged)
 
 
-def test_apply_level_shift_skips_when_raw_dataframe_missing():
+def test_level_shift_missing_df():
     """Missing loaded dataframes skip the outlier without raising KeyError."""
     raw_file_map = {"S26": {1: "file1.txt", 2: "file2.txt"}}
     outlier_info = ("1995 (Y01) to 1996 (Y02)", "Sensor 1", 0.5)

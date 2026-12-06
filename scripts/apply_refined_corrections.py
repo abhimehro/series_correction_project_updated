@@ -175,8 +175,8 @@ def _read_raw_dataframe(file_path):
         with open(file_path, "r", encoding="utf-8") as f:
             return pd.read_csv(f, header=None, sep=r"\s+")
     except Exception:
-        # SECURITY: preserve observability via logging.exception; keep stdout generic.
-        logging.exception("Failed to load raw data file %s", file_path)
+        # SECURITY: preserve observability via logger.exception; keep stdout generic.
+        logger.exception("Failed to load raw data file %s", file_path)
         return None
 
 
