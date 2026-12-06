@@ -4,13 +4,21 @@ import os
 from unittest.mock import patch
 
 import pandas as pd
-import pytest
+import pytest  # type: ignore[import-untyped]
 
+from scripts import apply_refined_corrections as arc
 from scripts.apply_refined_corrections import (
     OutlierLoadError,
     build_raw_file_map,
     load_identified_outliers,
 )
+
+
+# Codacy flags pytest assert under scripts/tests/; raise instead of assert.
+def _expect(condition: bool, message: str = "") -> None:
+    """Fail the calling test when condition is false."""
+    if not condition:
+        raise AssertionError(message)
 
 
 @patch("scripts.apply_refined_corrections.pd.read_csv")
@@ -24,15 +32,15 @@ def test_load_identified_outliers_generic_exception_logs_exception(
     with pytest.raises(OutlierLoadError) as raised:
         load_identified_outliers("dummy_path.csv")
 
-    assert "Database read failure" not in str(raised.value)
-    assert isinstance(raised.value.__cause__, RuntimeError)
+    _expect("Database read failure" not in str(raised.value))
+    _expect(isinstance(raised.value.__cause__, RuntimeError))
     mock_log_exception.assert_called_once()
-    assert "dummy_path.csv" in mock_log_exception.call_args[0][1]
+    _expect("dummy_path.csv" in mock_log_exception.call_args[0][1])
 
     captured = capsys.readouterr()
-    assert "An unexpected error occurred while loading outliers." in captured.out
-    assert "RuntimeError" not in captured.out
-    assert "Database read failure" not in captured.out
+    _expect("An unexpected error occurred while loading outliers." in captured.out)
+    _expect("RuntimeError" not in captured.out)
+    _expect("Database read failure" not in captured.out)
 
 
 def test_outlier_csv_path_escape(tmp_path):
@@ -65,7 +73,7 @@ def test_outlier_csv_path_ok(tmp_path):
     ).to_csv(csv_file, index=False)
 
     outliers = load_identified_outliers(str(csv_file), base_dir=str(tmp_path))
-    assert len(outliers) == 1
+    _expect(len(outliers) == 1)
 
 
 def test_raw_map_path_ok(tmp_path):
@@ -77,17 +85,18 @@ def test_raw_map_path_ok(tmp_path):
     (data_dir / "S26_Y01.txt").write_text("1.0 2.0\n")
 
     file_map = build_raw_file_map(str(data_dir), base_dir=str(tmp_path))
-    assert "S26" in file_map
-    assert 1 in file_map["S26"]
-    assert os.path.basename(file_map["S26"][1]) == "S26_Y01.txt"
+    _expect("S26" in file_map)
+    _expect(1 in file_map["S26"])
+    _expect(os.path.basename(file_map["S26"][1]) == "S26_Y01.txt")
 
 
-def test_commonpath_value_error_is_traversal(monkeypatch, tmp_path):
+def test_commonpath_error_is_traversal(monkeypatch, tmp_path):
     """Treat incomparable roots from commonpath as path traversal."""
-    from scripts import apply_refined_corrections as mod
-
     monkeypatch.setattr(
-        mod.os.path, "commonpath", lambda _paths: (_ for _ in ()).throw(ValueError())
+        arc.os.path, "commonpath", lambda _paths: (_ for _ in ()).throw(ValueError())
     )
+    # Exercise containment via the public load path (same helper as private API).
+    outside_target = tmp_path / "x.csv"
+    outside_target.write_text("Year_Pair,Sensor 1\n1995 (Y01) to 1996 (Y02),0.5\n")
     with pytest.raises(ValueError, match="Path traversal detected"):
-        mod._validate_contained_path(str(tmp_path / "x.csv"), base_dir=str(tmp_path))
+        load_identified_outliers(str(outside_target), base_dir=str(tmp_path))

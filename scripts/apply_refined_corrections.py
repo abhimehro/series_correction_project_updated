@@ -30,8 +30,7 @@ YTY_DIFF_CSV_PATH = os.path.join(
 
 
 def _validate_contained_path(path, base_dir=None):
-    """
-    Reject paths that escape base_dir before any filesystem probe (CWE-22).
+    """Reject paths that escape base_dir before any filesystem probe (CWE-22).
 
     Defaults to the repository root. Callers that intentionally operate under a
     temporary tree (tests) must pass that tree as base_dir.
