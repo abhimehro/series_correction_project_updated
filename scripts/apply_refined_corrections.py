@@ -30,12 +30,9 @@ YTY_DIFF_CSV_PATH = os.path.join(
 
 
 def _validate_contained_path(path, base_dir=None):
-    """Reject paths that escape base_dir before any filesystem probe (CWE-22).
-
-    Defaults to the repository root. Callers that intentionally operate under a
-    temporary tree (tests) must pass that tree as base_dir.
-    """
+    """Reject paths that escape base_dir before any filesystem probe (CWE-22)."""
     # SECURITY: contain reads/writes to an explicit root; no temp-dir allowlist.
+    # Defaults to the repository root; tests pass an explicit temporary base_dir.
     root = os.path.realpath(_PROJECT_ROOT if base_dir is None else base_dir)
     resolved = os.path.realpath(path)
     try:

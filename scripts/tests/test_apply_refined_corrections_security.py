@@ -90,7 +90,7 @@ def test_raw_map_path_ok(tmp_path):
     _expect(os.path.basename(file_map["S26"][1]) == "S26_Y01.txt")
 
 
-def test_commonpath_error_is_traversal(monkeypatch, tmp_path):
+def test_commonpath_fail_closed(monkeypatch, tmp_path):
     """Treat incomparable roots from commonpath as path traversal."""
     monkeypatch.setattr(
         arc.os.path, "commonpath", lambda _paths: (_ for _ in ()).throw(ValueError())
