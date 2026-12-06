@@ -1,14 +1,17 @@
-# Development / test / lint dependencies
+# Development / test / lint dependency mirror.
+# Authoritative pins: pyproject.toml [project.optional-dependencies].dev
+# plus [project].dependencies via the -r include below.
 # Install with: pip install -r scripts/requirements-dev.txt
+# CI: scripts/check_packaging.py
 
 -r requirements.txt
 
 # Testing framework and plugins
-pytest==9.1.1
+pytest==9.2.0
 pytest-cov==7.1.0
 pytest-mock==3.17.0
 
 # Linters and formatters
 black==26.10.1
 flake8==7.4.1
-pylint==4.1.3
+pylint==4.1.4

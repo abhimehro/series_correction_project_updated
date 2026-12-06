@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seatek-series-correction"
+version = "0.1.1"
+description = "Tools to detect and correct discontinuities in Seatek sensor data series."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Abhi Mehrotra", email = "AbhiMhrtr@pm.me" }]
+requires-python = ">=3.10"
+keywords = [
+  "seatek",
+  "sensor",
+  "timeseries",
+  "data",
+  "correction",
+  "environmental",
+  "science",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Typing :: Typed",
+]
+# Authoritative runtime pins. Keep scripts/requirements.txt in exact lockstep
+# (CI: scripts/check_packaging.py). Hold pandas on 2.3.3 until a 3.x spike.
+dependencies = [
+  "pandas==2.3.3",
+  "numpy==2.2.6",
+  "openpyxl==3.1.5",
+]
+
+[project.urls]
+Homepage = "https://github.com/abhimehro/series_correction_project_updated"
+Repository = "https://github.com/abhimehro/series_correction_project_updated"
+
+[project.optional-dependencies]
+# Dev/test/lint only. Mirror in scripts/requirements-dev.txt (plus -r runtime).
+dev = [
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "pytest-mock==3.17.0",
+  "black==26.10.1",
+  "flake8==7.4.1",
+  "pylint==4.1.4",
+]
+
+[project.scripts]
+seatek-correction = "scripts.series_correction_cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["scripts", "scripts.*"]
+
+[tool.pytest.ini_options]
+testpaths = ["scripts/tests"]
+python_files = ["test_*.py"]
