@@ -159,14 +159,34 @@ def build_raw_file_map(data_dir, base_dir=None):
     return raw_file_map
 
 
+def _iter_unique_file_paths(raw_file_map):
+    """Yield each unique file path from raw_file_map."""
+    seen = set()
+    for year_files in raw_file_map.values():
+        for file_path in year_files.values():
+            if file_path not in seen:
+                seen.add(file_path)
+                yield file_path
+
+
+def _read_raw_dataframe(file_path):
+    """Read one raw file; log unexpected errors without exposing stack to stdout."""
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            return pd.read_csv(f, header=None, sep=r"\s+")
+    except Exception:
+        # SECURITY: preserve observability via logging.exception; keep stdout generic.
+        logging.exception("Failed to load raw data file %s", file_path)
+        return None
+
+
 def load_raw_dataframes(raw_file_map):
     """Loads each raw file once so corrections to the same file are preserved."""
     dataframes = {}
-    for year_files in raw_file_map.values():
-        for file_path in year_files.values():
-            if file_path not in dataframes:
-                with open(file_path, "r", encoding="utf-8") as f:
-                    dataframes[file_path] = pd.read_csv(f, header=None, sep=r"\s+")
+    for file_path in _iter_unique_file_paths(raw_file_map):
+        dataframe = _read_raw_dataframe(file_path)
+        if dataframe is not None:
+            dataframes[file_path] = dataframe
     return dataframes
 
 
@@ -314,6 +334,12 @@ def apply_level_shift_correction(
         )
 
     try:
+        if prev_file not in raw_dataframes or next_file not in raw_dataframes:
+            return _skipped_record(
+                outlier_info,
+                series_id,
+                "Raw dataframe missing after load failure",
+            )
         df_prev = raw_dataframes[prev_file]
         df_next = raw_dataframes[next_file]
 
