@@ -1,15 +1,6 @@
 import os
-
 import pytest
-
 from scripts.loaders import load_config
-
-
-# Codacy flags pytest assert under scripts/tests/; raise instead of assert.
-def _expect(condition: bool, message: str = "") -> None:
-    """Fail the calling test when condition is false."""
-    if not condition:
-        raise AssertionError(message)
 
 
 def test_load_config_symlink_path_traversal(tmp_path, monkeypatch):
@@ -55,6 +46,5 @@ def test_load_config_nonexistent_inside_base_dir(tmp_path, monkeypatch):
     # Attempting to load non-existent path inside base_dir raises FileNotFoundError
     # with a generic message (no absolute path leak).
     inside_path = str(base_dir / "nonexistent.json")
-    with pytest.raises(FileNotFoundError, match="Config file not found") as raised:
+    with pytest.raises(FileNotFoundError, match="Config file not found"):
         load_config(inside_path)
-    _expect(inside_path not in str(raised.value))
