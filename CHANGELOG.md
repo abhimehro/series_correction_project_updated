@@ -232,6 +232,7 @@
 - docs: align AGENTS lint command and test counts with setup.cfg [\#471](https://github.com/abhimehro/series_correction_project_updated/pull/471) ([cursor[bot]](https://github.com/apps/cursor))
 - chore\(deps\): bump ruby/setup-ruby from 1.323.0 to 1.324.0 [\#470](https://github.com/abhimehro/series_correction_project_updated/pull/470) ([dependabot[bot]](https://github.com/apps/dependabot))
 - chore\(deps\): bump codecov/codecov-action from 7.1.0 to 7.1.1 [\#469](https://github.com/abhimehro/series_correction_project_updated/pull/469) ([dependabot[bot]](https://github.com/apps/dependabot))
+- 🛡️ Sentinel: \[security improvement\] [\#468](https://github.com/abhimehro/series_correction_project_updated/pull/468) ([abhimehro](https://github.com/abhimehro))
 - ⚡ Bolt: short-circuit pd.to\_numeric on numeric series [\#464](https://github.com/abhimehro/series_correction_project_updated/pull/464) ([abhimehro](https://github.com/abhimehro))
 - automation: salvage \#409 unique shallow-copy isolation tests [\#460](https://github.com/abhimehro/series_correction_project_updated/pull/460) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps\): bump ruby/setup-ruby from 1.321.0 to 1.323.0 [\#459](https://github.com/abhimehro/series_correction_project_updated/pull/459) ([dependabot[bot]](https://github.com/apps/dependabot))
