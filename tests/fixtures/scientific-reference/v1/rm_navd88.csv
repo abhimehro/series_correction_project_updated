@@ -1,0 +1,4 @@
+Time (Seconds),Year,Sensor_1,Hydrograph (Lagged)
+0,1,5.0,1200.0
+60,1,6.0,1185.5
+120,1,7.0,1170.0

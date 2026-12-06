@@ -1,109 +1,169 @@
 import logging
 import os
 import re
-import tempfile
+import sys
 
+import numpy as np
 import pandas as pd
 
 from scripts.spreadsheet_safety import write_csv_safely
 
-DATA_DIR = "../data"
-CORRECTED_OUTPUT_DIR = "../corrected_output_refined_shift"
-CORRECTION_LOG_PATH = "../correction_log_refined_shift.csv"
-YTY_DIFF_CSV_PATH = (
-    "../Seatek_Analysis_Summary.xlsx - Year-to-Year Differences.csv"
+logger = logging.getLogger(__name__)
+
+
+class OutlierLoadError(Exception):
+    """Raised when the outlier CSV cannot be loaded or lacks required columns."""
+
+
+# Paths are anchored to the repository root so normal runs from the project
+# root stay inside the containment boundary (CWE-22).
+_PROJECT_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+DATA_DIR = os.path.join(_PROJECT_ROOT, "data")
+CORRECTED_OUTPUT_DIR = os.path.join(_PROJECT_ROOT, "corrected_output_refined_shift")
+CORRECTION_LOG_PATH = os.path.join(
+    _PROJECT_ROOT, "correction_log_refined_shift.csv"
+)
+YTY_DIFF_CSV_PATH = os.path.join(
+    _PROJECT_ROOT,
+    "Seatek_Analysis_Summary.xlsx - Year-to-Year Differences.csv",
 )
 
-_YEAR_PAIR_REGEX = re.compile(r"(\d+) \(Y(\d+)\) to (\d+) \(Y(\d+)\)")
-_FILE_PATTERN = re.compile(r"(S\d+)_Y(\d+)\.txt")
 
+def _validate_contained_path(path, base_dir=None):
+    """Reject paths that escape base_dir before any filesystem probe (CWE-22).
 
-def _is_path_safe(resolved, base_dir):
-    temp_dir = os.path.realpath(tempfile.gettempdir())
-    try:
-        in_base = os.path.commonpath([base_dir, resolved]) == base_dir
-        in_temp = os.path.commonpath([temp_dir, resolved]) == temp_dir
-        return in_base or in_temp
-    except ValueError:
-        return False
-
-
-def _validate_path(path, base_dir=None):
-    if base_dir is None:
-        base_dir = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
-    else:
-        base_dir = os.path.realpath(base_dir)
+    Defaults to the repository root. Callers that intentionally operate under a
+    temporary tree (tests) must pass that tree as base_dir.
+    """
+    # SECURITY: contain reads/writes to an explicit root; no temp-dir allowlist.
+    root = os.path.realpath(_PROJECT_ROOT if base_dir is None else base_dir)
     resolved = os.path.realpath(path)
-    if not _is_path_safe(resolved, base_dir):
+    try:
+        contained = os.path.commonpath([root, resolved]) == root
+    except ValueError:
+        # Cross-drive / incomparable roots are treated as not contained.
+        contained = False
+    if not contained:
         raise ValueError("Path traversal detected")
     return resolved
 
 
 def calculate_non_zero_average(series):
-    numeric_series = pd.to_numeric(series, errors="coerce").dropna()
-    non_zero = numeric_series[numeric_series != 0]
-    return non_zero.mean() if not non_zero.empty else 0.0
+    """Calculates the average of a pandas Series, excluding zero values, coercing to numeric."""
+    # ⚡ Bolt: Vectorize non-zero average calculation by extracting NumPy float array
+    # and boolean indexing instead of chained Pandas pd.to_numeric().dropna() and filtering.
+    if pd.api.types.is_numeric_dtype(series):
+        arr = series.to_numpy(dtype=float)
+    else:
+        arr = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float)
+
+    valid = arr[~np.isnan(arr) & (arr != 0)]
+    if len(valid) > 0:
+        return float(valid.mean())
+
+    return 0.0  # Return 0 if all non-NaN values are zero or series is empty
 
 
 def find_sensor_columns(columns):
-    return [c for c in columns if c.startswith("Sensor ") and c[7:].isdigit()]
+    return [
+        col
+        for col in columns
+        if col.startswith("Sensor ") and col[len("Sensor ") :].isdigit()
+    ]
 
 
-def _melt_and_filter_outliers(df_yty_diff, sensor_cols):
-    df_melted = df_yty_diff.melt(
+def _read_outlier_csv(csv_path, display_path=None):
+    """Read the outlier CSV and normalize file-loading errors."""
+    shown_path = display_path if display_path is not None else csv_path
+    try:
+        return pd.read_csv(csv_path)
+    except FileNotFoundError as exc:
+        print(f"Error: The file '{shown_path}' was not found.")
+        raise OutlierLoadError(
+            f"Error: The file '{shown_path}' was not found."
+        ) from exc
+    except Exception as exc:
+        logging.exception(
+            "An unexpected error occurred while loading outliers from %s", shown_path
+        )
+        print("An unexpected error occurred while loading outliers.")
+        raise OutlierLoadError(
+            "An unexpected error occurred while loading outliers."
+        ) from exc
+
+
+def _require_outlier_columns(outlier_df, csv_path):
+    """Check for required sensor and year-pair columns."""
+    actual_cols = outlier_df.columns.tolist()
+    sensor_cols = find_sensor_columns(actual_cols)
+
+    if not sensor_cols:
+        message = f"Error: No sensor columns found in {csv_path}."
+        print(message)
+        raise OutlierLoadError(message)
+
+    if "Year_Pair" not in actual_cols:
+        message = f"Error: 'Year_Pair' column not found in {csv_path}."
+        print(message)
+        raise OutlierLoadError(message)
+
+    return sensor_cols
+
+
+def _filter_outliers(outlier_df, sensor_cols):
+    """Melt the input and retain year-to-year outliers."""
+    df_melted = outlier_df.melt(
         id_vars=["Year_Pair"],
         value_vars=sensor_cols,
         var_name="Sensor",
         value_name="Difference",
     )
+
+    # NaN.abs() is NaN and NaN >= 0.1 is False, so NaN rows are already
+    # excluded by the abs() filter; no separate dropna is needed.
     outliers_df = df_melted[df_melted["Difference"].abs() >= 0.1].copy()
-    msg = (
-        "No outliers (|Difference| >= 0.1) found."
-        if outliers_df.empty
-        else f"Successfully loaded {len(outliers_df)} outliers."
-    )
-    print(msg)
+
+    if outliers_df.empty:
+        print("No outliers (|Difference| >= 0.1) found.")
+    else:
+        print(f"Successfully loaded {len(outliers_df)} outliers.")
+
     return outliers_df
 
 
 def load_identified_outliers(csv_path, base_dir=None):
-    _validate_path(csv_path, base_dir=base_dir)
-    try:
-        df_yty_diff = pd.read_csv(csv_path)
-        actual_cols = df_yty_diff.columns.tolist()
-        sensor_cols = find_sensor_columns(actual_cols)
+    """Loads and melts the year-to-year differences CSV to identify outliers."""
+    safe_csv_path = _validate_contained_path(csv_path, base_dir=base_dir)
+    df_yty_diff = _read_outlier_csv(safe_csv_path, display_path=csv_path)
+    sensor_cols = _require_outlier_columns(df_yty_diff, csv_path)
+    return _filter_outliers(df_yty_diff, sensor_cols)
 
-        if not sensor_cols:
-            print(f"Error: No sensor columns found in {csv_path}.")
-            return pd.DataFrame()
 
-        if "Year_Pair" not in actual_cols:
-            print(f"Error: 'Year_Pair' column not found in {csv_path}.")
-            return pd.DataFrame()
-
-        return _melt_and_filter_outliers(df_yty_diff, sensor_cols)
-
-    except FileNotFoundError:
-        print(f"Error: The file '{csv_path}' was not found.")
-        return pd.DataFrame()
-    except Exception:
-        print("An unexpected error occurred while loading outliers.")
-        return pd.DataFrame()
+def _is_raw_series_file(file_name):
+    return file_name.startswith("S") and "_Y" in file_name and file_name.endswith(".txt")
 
 
 def build_raw_file_map(data_dir, base_dir=None):
-    _validate_path(data_dir, base_dir=base_dir)
+    """Creates a mapping of series and year number to raw data file paths."""
+    safe_data_dir = _validate_contained_path(data_dir, base_dir=base_dir)
     raw_file_map = {}
-    for f in os.listdir(data_dir):
-        if f.startswith("S") and "_Y" in f and f.endswith(".txt"):
-            m = _FILE_PATTERN.match(f)
-            if m:
-                series_id, year_num = m.group(1), int(m.group(2))
-                raw_file_map.setdefault(series_id, {})[year_num] = os.path.join(data_dir, f)
+    file_pattern = re.compile(r"(S\d+)_Y(\d+)\.txt")
+    for file_name in os.listdir(safe_data_dir):
+        if not _is_raw_series_file(file_name):
+            continue
+        file_match = file_pattern.match(file_name)
+        if not file_match:
+            continue
+        series_id = file_match.group(1)
+        year_num = int(file_match.group(2))
+        if series_id not in raw_file_map:
+            raw_file_map[series_id] = {}
+        raw_file_map[series_id][year_num] = os.path.join(safe_data_dir, file_name)
     return raw_file_map
 
 
 def load_raw_dataframes(raw_file_map):
+    """Loads each raw file once so corrections to the same file are preserved."""
     dataframes = {}
     for year_files in raw_file_map.values():
         for file_path in year_files.values():
@@ -113,29 +173,51 @@ def load_raw_dataframes(raw_file_map):
     return dataframes
 
 
+_YEAR_PAIR_REGEX = re.compile(r"(\d+) \(Y(\d+)\) to (\d+) \(Y(\d+)\)")
+
+
 def parse_year_pair(year_pair_str):
-    m = _YEAR_PAIR_REGEX.match(year_pair_str)
-    if not m:
+    """Parses the Year_Pair string into previous and next year numbers."""
+    if not isinstance(year_pair_str, str):
         return None
-    y1_full, y1_yy, y2_full, y2_yy = map(int, m.groups())
-    return (y1_yy, y2_yy) if y1_full < y2_full else (y2_yy, y1_yy)
+
+    pair_match = _YEAR_PAIR_REGEX.match(year_pair_str)
+    if not pair_match:
+        return None
+
+    y1_full, y1_yy, y2_full, y2_yy = map(int, pair_match.groups())
+
+    if y1_full < y2_full:
+        return y1_yy, y2_yy
+
+    return y2_yy, y1_yy
 
 
 def parse_sensor_index(sensor_name):
+    if not isinstance(sensor_name, str):
+        return None
+
     try:
-        idx = int(sensor_name.replace("Sensor ", "")) - 1
-        return idx if 0 <= idx < 32 else None
+        sensor_idx = int(sensor_name.replace("Sensor ", "")) - 1
     except ValueError:
         return None
 
+    if not 0 <= sensor_idx < 32:
+        return None
+
+    return sensor_idx
+
 
 def find_year_files(raw_file_map, prev_yy, next_yy, sorted_series_ids=None):
+    # Preserve deterministic series preference (S26 before S27) regardless of
+    # filesystem/os.listdir ordering.
     if sorted_series_ids is None:
         sorted_series_ids = sorted(raw_file_map)
     for series_id in sorted_series_ids:
         year_files = raw_file_map.get(series_id, {})
         if prev_yy in year_files and next_yy in year_files:
             return series_id, year_files[prev_yy], year_files[next_yy]
+
     return None, None, None
 
 
@@ -156,38 +238,71 @@ def _calculate_and_apply_shift(dfs, metadata, outlier_data):
     df_prev, df_next = dfs
     sensor_idx, next_file, series_id = metadata
     outlier_info, parsed_years = outlier_data
+
     year_pair_str, sensor_name, orig_diff = outlier_info
     prev_yy, next_yy = parsed_years
 
     if not has_sensor_window(df_prev, df_next, sensor_idx):
-        return None
+        return _skipped_record(
+            outlier_info,
+            series_id,
+            "Insufficient rows/columns for sensor window",
+        )
 
     prev_avg = calculate_non_zero_average(df_prev.iloc[-5:, sensor_idx])
     next_avg = calculate_non_zero_average(df_next.iloc[:5, sensor_idx])
     shift = prev_avg - next_avg
 
-    df_next[sensor_idx] = pd.to_numeric(df_next[sensor_idx], errors="coerce") + shift
+    col = pd.to_numeric(df_next[sensor_idx], errors="coerce")
+    valid = col.notna() & (col != 0)
+    df_next[sensor_idx] = col.mask(valid, col + shift)
+    output_name = output_file_name(next_file)
+
     return {
         "Series": series_id,
         "Year_Pair_Outlier": year_pair_str,
         "Sensor": sensor_name,
         "Original_Difference_Summary": orig_diff,
         "Calculated_Level_Shift": shift,
+        "Cells_Shifted": int(valid.sum()),
+        "Cells_Skipped_Missing": int((~valid).sum()),
         "Correction_Type": "Level Shift",
-        "File_Corrected": output_file_name(next_file),
+        "File_Corrected": output_name,
         "Rationale": f"Aligned Y{next_yy:02d} head with Y{prev_yy:02d} tail.",
+        "Status": "Applied",
+    }
+
+
+def _skipped_record(outlier_info, series_id, reason):
+    """Build a correction-log record for a skipped outlier."""
+    year_pair_str, sensor_name, orig_diff = outlier_info
+    logger.warning("Skipped outlier %s, %s: %s", year_pair_str, sensor_name, reason)
+    return {
+        "Series": series_id or "",
+        "Year_Pair_Outlier": year_pair_str,
+        "Sensor": sensor_name,
+        "Original_Difference_Summary": orig_diff,
+        "Calculated_Level_Shift": None,
+        "Correction_Type": None,
+        "File_Corrected": None,
+        "Rationale": reason,
+        "Status": "Skipped",
     }
 
 
 def apply_level_shift_correction(
     outlier_info, raw_file_map, raw_dataframes, sorted_series_ids=None
 ):
+    """Calculates and applies level shift correction for a single outlier."""
+
     year_pair_str, sensor_name, orig_diff = outlier_info
     parsed_years = parse_year_pair(year_pair_str)
-    sensor_idx = parse_sensor_index(sensor_name)
+    if not parsed_years:
+        return _skipped_record(outlier_info, None, "Unparseable Year_Pair")
 
-    if not parsed_years or sensor_idx is None:
-        return None
+    sensor_idx = parse_sensor_index(sensor_name)
+    if sensor_idx is None:
+        return _skipped_record(outlier_info, None, "Invalid sensor name")
 
     prev_yy, next_yy = parsed_years
     series_id, prev_file, next_file = find_year_files(
@@ -195,40 +310,58 @@ def apply_level_shift_correction(
     )
 
     if not series_id:
-        return None
+        return _skipped_record(
+            outlier_info,
+            None,
+            f"No raw files found for Y{prev_yy:02d}/Y{next_yy:02d}",
+        )
 
     try:
+        df_prev = raw_dataframes[prev_file]
+        df_next = raw_dataframes[next_file]
+
         return _calculate_and_apply_shift(
-            (raw_dataframes[prev_file], raw_dataframes[next_file]),
+            (df_prev, df_next),
             (sensor_idx, next_file, series_id),
             (outlier_info, parsed_years),
         )
+
     except Exception:
         logging.exception(
             "An unexpected error occurred while processing outlier %s, %s",
             year_pair_str,
             sensor_name,
         )
-        print(f"An unexpected error occurred while processing outlier {year_pair_str}, {sensor_name}.")
-        return None
+        print(
+            f"An unexpected error occurred while processing outlier {year_pair_str}, {sensor_name}."
+        )
+        return _skipped_record(
+            outlier_info,
+            series_id,
+            "Unexpected error during level shift calculation",
+        )
 
 
 def save_corrected_files(applied_corrections, raw_file_map, raw_dataframes, output_dir):
-    corrected_names = {c["File_Corrected"] for c in applied_corrections if c is not None}
+    """Writes corrected dataframes referenced by applied records only."""
+    corrected_names = {
+        correction["File_Corrected"]
+        for correction in applied_corrections
+        if correction is not None and correction.get("File_Corrected")
+    }
     for year_files in raw_file_map.values():
         for file_path in year_files.values():
             name = output_file_name(file_path)
             if name in corrected_names:
+                output_path = os.path.join(output_dir, name)
                 write_csv_safely(
-                    raw_dataframes[file_path],
-                    os.path.join(output_dir, name),
-                    index=False,
-                    header=False,
+                    raw_dataframes[file_path], output_path, index=False, header=False
                 )
 
 
-def _apply_corrections(outliers_df, raw_file_map, raw_dataframes, applied_corrections):
+def _apply_corrections(outliers_df, raw_file_map, raw_dataframes):
     sorted_series_ids = sorted(raw_file_map)
+    records = []
     for year_pair, sensor, diff in zip(
         outliers_df["Year_Pair"].to_numpy(),
         outliers_df["Sensor"].to_numpy(),
@@ -237,37 +370,47 @@ def _apply_corrections(outliers_df, raw_file_map, raw_dataframes, applied_correc
         result = apply_level_shift_correction(
             (year_pair, sensor, diff), raw_file_map, raw_dataframes, sorted_series_ids
         )
-        if result:
-            applied_corrections.append(result)
+        records.append(result)
+    return records
 
 
 def main():
-    outliers_df = load_identified_outliers(YTY_DIFF_CSV_PATH)
+    try:
+        outliers_df = load_identified_outliers(YTY_DIFF_CSV_PATH)
+    except OutlierLoadError:
+        print("Aborting: outlier data could not be loaded.", file=sys.stderr)
+        return 1
+
     if outliers_df.empty:
-        return
+        return 0
 
     os.makedirs(CORRECTED_OUTPUT_DIR, exist_ok=True)
     print("\n--- Applying Refined Level Shift Corrections ---")
 
     raw_file_map = build_raw_file_map(DATA_DIR)
     raw_dataframes = load_raw_dataframes(raw_file_map)
-    applied_corrections = []
+    records = _apply_corrections(outliers_df, raw_file_map, raw_dataframes)
+    applied = [record for record in records if record["Status"] == "Applied"]
+    skipped = [record for record in records if record["Status"] != "Applied"]
 
-    _apply_corrections(outliers_df, raw_file_map, raw_dataframes, applied_corrections)
-
-    if applied_corrections:
+    if applied:
         save_corrected_files(
-            applied_corrections, raw_file_map, raw_dataframes, CORRECTED_OUTPUT_DIR
+            applied, raw_file_map, raw_dataframes, CORRECTED_OUTPUT_DIR
         )
-        write_csv_safely(
-            pd.DataFrame(applied_corrections), CORRECTION_LOG_PATH, index=False
-        )
+
+    if records:
+        write_csv_safely(pd.DataFrame(records), CORRECTION_LOG_PATH, index=False)
         print(f"\nCorrection log saved to: {CORRECTION_LOG_PATH}")
-    else:
+    if not applied:
         print("\nNo refined corrections were applied.")
 
+    print(
+        f"\nApplied {len(applied)} correction(s); skipped {len(skipped)} of "
+        f"{len(records)} outlier(s)."
+    )
     print("\n--- Refined Level Shift Corrections Complete ---")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
