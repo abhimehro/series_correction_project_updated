@@ -9,6 +9,7 @@ import pandas as pd
 from scripts.spreadsheet_safety import write_csv_safely
 
 logger = logging.getLogger(__name__)
+BOUNDARY_WINDOW = 5
 
 
 class OutlierLoadError(Exception):
@@ -45,8 +46,7 @@ def _validate_contained_path(path, base_dir=None):
     return resolved
 
 
-def calculate_non_zero_average(series):
-    """Calculates the average of a pandas Series, excluding zero values, coercing to numeric."""
+def valid_readings(series):
     # ⚡ Bolt: Vectorize non-zero average calculation by extracting NumPy float array
     # and boolean indexing instead of chained Pandas pd.to_numeric().dropna() and filtering.
     if pd.api.types.is_numeric_dtype(series):
@@ -54,11 +54,22 @@ def calculate_non_zero_average(series):
     else:
         arr = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float)
 
-    valid = arr[~np.isnan(arr) & (arr != 0)]
-    if len(valid) > 0:
-        return float(valid.mean())
+    return arr[~np.isnan(arr) & (arr != 0)]
 
-    return 0.0  # Return 0 if all non-NaN values are zero or series is empty
+
+def boundary_readings(series, from_end, count=BOUNDARY_WINDOW):
+    valid = valid_readings(series)
+    if count <= 0:
+        return valid[:0]
+    return valid[-count:] if from_end else valid[:count]
+
+
+def calculate_non_zero_average(series):
+    """Return the mean of valid readings, or None when there are none."""
+    valid = valid_readings(series)
+    if len(valid) == 0:
+        return None
+    return float(valid.mean())
 
 
 def find_sensor_columns(columns):
@@ -266,9 +277,19 @@ def _calculate_and_apply_shift(dfs, metadata, outlier_data):
             "Insufficient rows/columns for sensor window",
         )
 
-    prev_avg = calculate_non_zero_average(df_prev.iloc[-5:, sensor_idx])
-    next_avg = calculate_non_zero_average(df_next.iloc[:5, sensor_idx])
-    shift = prev_avg - next_avg
+    prev_window = boundary_readings(df_prev.iloc[:, sensor_idx], from_end=True)
+    next_window = boundary_readings(df_next.iloc[:, sensor_idx], from_end=False)
+    if len(prev_window) < BOUNDARY_WINDOW or len(next_window) < BOUNDARY_WINDOW:
+        return _skipped_record(
+            outlier_info,
+            series_id,
+            f"Insufficient valid readings for sensor window "
+            f"(Y{prev_yy:02d} tail: {len(prev_window)}, "
+            f"Y{next_yy:02d} head: {len(next_window)}; "
+            f"need {BOUNDARY_WINDOW})",
+        )
+
+    shift = float(prev_window.mean() - next_window.mean())
 
     col = pd.to_numeric(df_next[sensor_idx], errors="coerce")
     valid = col.notna() & (col != 0)
