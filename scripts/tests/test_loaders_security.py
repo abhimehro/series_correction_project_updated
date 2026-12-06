@@ -44,6 +44,8 @@ def test_load_config_nonexistent_inside_base_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "getcwd", lambda: str(base_dir))
 
     # Attempting to load non-existent path inside base_dir raises FileNotFoundError
+    # with a generic message (no absolute path leak).
     inside_path = str(base_dir / "nonexistent.json")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match="Config file not found") as raised:
         load_config(inside_path)
+    assert inside_path not in str(raised.value)
