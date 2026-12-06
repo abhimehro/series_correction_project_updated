@@ -443,31 +443,41 @@ def _load_and_enrich_config(config_path):
     return config_data
 
 
-def _enrich_config_with_river_mappings(config_data):
-    """Enrich configuration with river mile mappings if available."""
-    rm_map_path = config_data.get("RIVER_MILE_MAP_PATH", "scripts/river_mile_map.csv")
-    # SECURITY: reject paths that escape the working directory (CWE-22).
-    # Mirrors the containment check in loaders.load_config so a malicious
-    # config value cannot point the CSV read outside the project tree.
+def _resolve_contained_river_map_path(rm_map_path):
+    """Return a cwd-contained river-map path, or None when invalid (CWE-22).
+
+    Fail closed on traversal, cross-root paths, and non-string / null-byte
+    values so enrichment is skipped instead of aborting the batch run.
+    """
+    # SECURITY: mirror loaders.load_config containment before any file probe.
     base_dir = os.path.realpath(os.getcwd())
     try:
         resolved = os.path.realpath(rm_map_path)
-        if os.path.commonpath([base_dir, resolved]) != base_dir:
-            log.warning(
-                "RIVER_MILE_MAP_PATH escapes working directory; skipping enrichment"
-            )
-            return
-    except ValueError:
+        contained = os.path.commonpath([base_dir, resolved]) == base_dir
+    except (TypeError, ValueError, OSError):
         log.warning("Invalid RIVER_MILE_MAP_PATH; skipping enrichment")
-        return
-    if os.path.isfile(resolved):
-        rm_df = pd.read_csv(resolved)
-        config_data["SENSOR_TO_RIVER"] = rm_df.set_index("SENSOR_ID")[
-            "RIVER_MILE"
-        ].to_dict()
-        config_data["RIVER_TO_SENSORS"] = (
-            rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
+        return None
+    if not contained:
+        log.warning(
+            "RIVER_MILE_MAP_PATH escapes working directory; skipping enrichment"
         )
+        return None
+    return resolved
+
+
+def _enrich_config_with_river_mappings(config_data):
+    """Enrich configuration with river mile mappings if available."""
+    rm_map_path = config_data.get("RIVER_MILE_MAP_PATH", "scripts/river_mile_map.csv")
+    resolved = _resolve_contained_river_map_path(rm_map_path)
+    if resolved is None or not os.path.isfile(resolved):
+        return
+    rm_df = pd.read_csv(resolved)
+    config_data["SENSOR_TO_RIVER"] = rm_df.set_index("SENSOR_ID")[
+        "RIVER_MILE"
+    ].to_dict()
+    config_data["RIVER_TO_SENSORS"] = (
+        rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
+    )
 
 
 def _ensure_output_directory(output_dir, dry_run):
