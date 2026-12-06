@@ -162,6 +162,7 @@
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#699](https://github.com/abhimehro/series_correction_project_updated/pull/699) ([abhimehro](https://github.com/abhimehro))
 - fix\(packaging\): fail closed on missing dependency metadata [\#698](https://github.com/abhimehro/series_correction_project_updated/pull/698) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps-dev\): bump pylint from 4.1.3 to 4.1.4 in /scripts [\#687](https://github.com/abhimehro/series_correction_project_updated/pull/687) ([dependabot[bot]](https://github.com/apps/dependabot))
+- security\(ci\): pin actions/first-interaction@v3 to commit SHA in greetings.yml [\#683](https://github.com/abhimehro/series_correction_project_updated/pull/683) ([abhimehro](https://github.com/abhimehro))
 - docs: align the example notebook with CLI outputs [\#679](https://github.com/abhimehro/series_correction_project_updated/pull/679) ([cursor[bot]](https://github.com/apps/cursor))
 - test: boundary tests for batch filename/year parsing and detect\_outliers; fix Y00 year wrap [\#675](https://github.com/abhimehro/series_correction_project_updated/pull/675) ([abhimehro](https://github.com/abhimehro))
 - 🛡️ Sentinel: \[HIGH\] Neutralize DDE command injection in spreadsheets [\#671](https://github.com/abhimehro/series_correction_project_updated/pull/671) ([abhimehro](https://github.com/abhimehro))
