@@ -79,10 +79,14 @@ The core logic in `processor.py` applies these steps sequentially to
 ## 3. Output
 
 - **Corrected Data**: Final DataFrame saved (unless `dry_run`) in `output_dir`
-  (e.g., `S26_Y01_1995_CorrectedData.csv`).
-- **Summary Report**: `Batch_Processing_Summary.csv` with processing status,
-  filenames, record counts.
-- **Logs**: Detailed logs in `processing_log.txt` (or configured path).
+  as a headerless `Year_{year} (Y{index:02d})_Data.xlsx` workbook (for example
+  `Year_1995 (Y01)_Data.xlsx`). `output_dir` defaults to the raw data
+  directory, which is what the CLI uses; `scripts/manual_batch_run.py` writes
+  under `data/output/`.
+- **Summary Report**: `Batch_Processing_Summary.csv` (processing status,
+  filenames, record counts) written to `output_dir` unless `dry_run` or the
+  summary is empty. `batch_process()` also returns it as a DataFrame.
+- **Logs**: The CLI writes `processing_log.txt` in the working directory.
 
 ## Configuration Parameters
 
