@@ -236,8 +236,10 @@ include:
 **Status: Included**
 
 The repository ships committed Series 26 and Series 27 `.txt` inputs under
-`./data/` (for example `data/S26_Y01.txt`, `data/S27_Y01.txt`). Corrected
-outputs are written under `./data/output/`.
+`./data/` (for example `data/S26_Y01.txt`, `data/S27_Y01.txt`).
+`seatek-correction` leaves `output_dir` unset and writes `Year_*_Data.xlsx`
+into that same `data/` directory. `python3 scripts/manual_batch_run.py` sets
+`output_dir` and writes those workbooks under `./data/output/`.
 
 Real files are typically **headerless, multi-column** whitespace-delimited rows
 (multiple sensors plus trailing metadata), not a two-column `Time`/`Value`
