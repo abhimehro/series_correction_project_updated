@@ -13,6 +13,7 @@ database, no Docker required. See `README.md` for full details.
 | Task                 | Command                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Install deps         | `python3.12 -m venv --clear .venv && .venv/bin/pip install -r scripts/requirements-dev.txt && .venv/bin/pip install -e .` |
+| Packaging gate       | `.venv/bin/python scripts/check_packaging.py` (needs `tomli` on 3.10)                                                     |
 | Run tests            | `.venv/bin/python -m pytest scripts/tests/ -v`                                                                            |
 | Run tests + coverage | `.venv/bin/python -m pytest --cov=scripts scripts/tests/ -v`                                                              |
 | Lint                 | `.venv/bin/python -m flake8 scripts/` (see `setup.cfg`)                                                                   |
@@ -22,16 +23,21 @@ database, no Docker required. See `README.md` for full details.
 
 ### Non-obvious caveats
 
-- **Runtime dependencies are pinned**: `scripts/requirements.txt` contains exact
-  `==` pins for `pandas`, `numpy`, and `openpyxl`. Dev/test tools live in
-  `scripts/requirements-dev.txt` and are not included in the package's runtime
-  `install_requires`.
+- **Runtime dependencies are pinned** in `pyproject.toml` `[project].dependencies`
+  (`pandas`, `numpy`, `openpyxl` with exact `==`). Root `requirements.txt` and
+  `scripts/requirements.txt` mirror those pins; `scripts/requirements-dev.txt`
+  mirrors optional `dev` deps. CI fails closed via `scripts/check_packaging.py`
+  if metadata is missing or the mirrors drift. Dev tools are not runtime
+  dependencies.
 - **Mocks**: `scripts/tests/test_batch_correction.py` uses `unittest.mock`
   (stdlib). No third-party `mock` package is required.
 - **Test status**: The full suite passes with
   `.venv/bin/python -m pytest scripts/tests/ -v`.
-- **Test path**: Primary suite is under `scripts/tests/`, not root `tests/`
-  (root `tests/` only covers scaffolding helpers).
+- **Test path**: CI collects `scripts/tests/` only
+  (`.github/workflows/python-tests.yml`). Root
+  `tests/test_refactoring_agent_workflow.py` imports PyYAML, which
+  `scripts/requirements-dev.txt` does not pin, so `pytest tests/` fails after
+  the documented dev install.
 - **Data files**: `.txt` sensor data files in `data/` are committed for Series
   26 and 27. The CLI writes `Year_*_Data.xlsx` into that same data directory
   (`BatchConfig.output_dir` is unset). `scripts/manual_batch_run.py` is the
@@ -40,9 +46,10 @@ database, no Docker required. See `README.md` for full details.
   Devin blueprint's maintenance step). Use `.venv/bin/...` commands — bare
   `python3`/`pip3` fails with `externally-managed-environment` on
   Homebrew-Python machines such as the snapshot build machine. The venv needs
-  Python >=3.10 (`setup.py` `python_requires`); `python3.12` is the preferred
-  interpreter — `python3.10`/`python3.11` work too, but a bare `python3` may
-  resolve to a 3.9 stub.
+  Python >=3.10 (`requires-python` in `pyproject.toml`); `python3.12` is the
+  preferred local interpreter. CI tests 3.10 and 3.11 only
+  (`.github/workflows/python-tests.yml`). A bare `python3` may resolve to a
+  3.9 stub.
 
 ### CodeScene review/salvage trigger
 

@@ -1,0 +1,75 @@
+{
+  "contract_id": "seatek-scientific-reference",
+  "contract_version": "1.0.0",
+  "sensor_metrics": {
+    "filename": "SS_Y01.txt",
+    "sheet_name": "1995",
+    "tolerance": 1e-06,
+    "sensors": [
+      {
+        "name": "Sensor1",
+        "first10": 10.0,
+        "last5": 20.0,
+        "full": 13.333333333333334,
+        "within_diff": 3.333333333333334
+      },
+      {
+        "name": "Sensor2",
+        "first10": null,
+        "last5": 5.0,
+        "full": 5.0,
+        "within_diff": null
+      }
+    ]
+  },
+  "navd88": {
+    "river_mile": 54.0,
+    "y_offset": 10.5,
+    "constants": {
+      "offset_a": 1.9,
+      "offset_b": 0.32,
+      "scale_factor": 13.123359580052494
+    },
+    "time_seconds": [
+      0.0,
+      60.0,
+      120.0
+    ],
+    "time_minutes": [
+      0.0,
+      1.0,
+      2.0
+    ],
+    "sensor_inputs": [
+      5.0,
+      6.0,
+      7.0
+    ],
+    "sensor_outputs": [
+      -75.85170603674541,
+      -88.9750656167979,
+      -102.0984251968504
+    ],
+    "tolerance": 1e-09
+  },
+  "discontinuity_jumps": {
+    "window_size": 3,
+    "threshold": 3.0,
+    "indices": [
+      5
+    ]
+  },
+  "discontinuity_outliers": {
+    "window_size": 5,
+    "threshold": 3.0,
+    "indices": [
+      4
+    ]
+  },
+  "discontinuity_gaps": {
+    "threshold_factor": 3.0,
+    "indices": [
+      5
+    ]
+  }
+}

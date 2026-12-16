@@ -1,5 +1,8 @@
-# Development / test / lint dependencies
+# Development / test / lint dependency mirror.
+# Authoritative pins: pyproject.toml [project.optional-dependencies].dev
+# plus [project].dependencies via the -r include below.
 # Install with: pip install -r scripts/requirements-dev.txt
+# CI: scripts/check_packaging.py
 
 -r requirements.txt
 
