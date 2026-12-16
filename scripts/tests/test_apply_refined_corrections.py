@@ -10,6 +10,7 @@ from scripts import apply_refined_corrections as correction_module
 from scripts.apply_refined_corrections import (
     OutlierLoadError,
     apply_level_shift_correction,
+    boundary_readings,
     calculate_non_zero_average,
     load_identified_outliers,
     output_file_name,
@@ -43,12 +44,39 @@ def test_calculate_non_zero_average_mixed_zeros_nans():
     assert calculate_non_zero_average(series) == 2.0
 
 
+def test_boundary_readings_skips_sentinels_from_end():
+    series = pd.Series([1.0, 0.0, np.nan, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    np.testing.assert_array_equal(
+        boundary_readings(series, from_end=True), [4.0, 5.0, 6.0, 7.0, 8.0]
+    )
+
+
+def test_boundary_readings_skips_sentinels_from_start():
+    series = pd.Series([1.0, 0.0, np.nan, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    np.testing.assert_array_equal(
+        boundary_readings(series, from_end=False), [1.0, 2.0, 3.0, 4.0, 5.0]
+    )
+
+
+def test_boundary_readings_returns_all_when_fewer_than_count_are_valid():
+    series = pd.Series([1.0, 0.0, np.nan, 2.0, 3.0])
+    np.testing.assert_array_equal(
+        boundary_readings(series, from_end=True), [1.0, 2.0, 3.0]
+    )
+
+
+def test_boundary_readings_zero_count_returns_empty():
+    series = pd.Series([1.0, 2.0, 3.0])
+    assert boundary_readings(series, from_end=True, count=0).size == 0
+    assert boundary_readings(series, from_end=False, count=0).size == 0
+
+
 def test_apply_level_shift_preserves_zero_and_nan_sentinels(tmp_path):
     previous_file = str(tmp_path / "S26_Y01.txt")
     next_file = str(tmp_path / "S26_Y02.txt")
     raw_file_map = {"S26": {1: previous_file, 2: next_file}}
     previous_values = [10.0, 20.0, 30.0, 40.0, 50.0]
-    next_values = [1.0, 0.0, np.nan, 3.0, 4.0]
+    next_values = [1.0, 0.0, np.nan, 3.0, 4.0, 5.0, 6.0]
     raw_dataframes = {
         previous_file: pd.DataFrame({0: previous_values}),
         next_file: pd.DataFrame({0: next_values}),
@@ -60,17 +88,97 @@ def test_apply_level_shift_preserves_zero_and_nan_sentinels(tmp_path):
         raw_dataframes,
     )
 
-    shift = np.mean(previous_values) - np.mean([1.0, 3.0, 4.0])
+    shift = np.mean(previous_values) - np.mean([1.0, 3.0, 4.0, 5.0, 6.0])
     corrected_values = raw_dataframes[next_file][0]
     assert corrected_values.iloc[1] == 0.0
     assert pd.isna(corrected_values.iloc[2])
     np.testing.assert_allclose(
-        corrected_values.iloc[[0, 3, 4]].to_numpy(),
-        np.array([1.0, 3.0, 4.0]) + shift,
+        corrected_values.iloc[[0, 3, 4, 5, 6]].to_numpy(),
+        np.array([1.0, 3.0, 4.0, 5.0, 6.0]) + shift,
     )
     assert result["Calculated_Level_Shift"] == pytest.approx(shift)
-    assert result["Cells_Shifted"] == 3
+    assert result["Cells_Shifted"] == 5
     assert result["Cells_Skipped_Missing"] == 2
+
+
+def test_sentinel_heavy_boundaries_apply_shift_from_five_valid_readings(tmp_path):
+    previous_file = str(tmp_path / "S26_Y01.txt")
+    next_file = str(tmp_path / "S26_Y02.txt")
+    raw_file_map = {"S26": {1: previous_file, 2: next_file}}
+    raw_dataframes = {
+        previous_file: pd.DataFrame(
+            {0: [10.0, 20.0, 30.0, 40.0, 50.0, 0.0, 0.0, np.nan, 0.0]}
+        ),
+        next_file: pd.DataFrame({0: [0.0, np.nan, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0]}),
+    }
+
+    result = apply_level_shift_correction(
+        ("1995 (Y01) to 1996 (Y02)", "Sensor 01", 0.9),
+        raw_file_map,
+        raw_dataframes,
+    )
+
+    assert result["Status"] == "Applied"
+    assert result["Calculated_Level_Shift"] == pytest.approx(27.0)
+    corrected_values = raw_dataframes[next_file][0]
+    assert corrected_values.iloc[0] == 0.0
+    assert pd.isna(corrected_values.iloc[1])
+    assert corrected_values.iloc[2] == 0.0
+    np.testing.assert_allclose(
+        corrected_values.iloc[3:], [28.0, 29.0, 30.0, 31.0, 32.0]
+    )
+
+
+def test_insufficient_valid_previous_readings_skip_without_modifying_next_file(
+    tmp_path,
+):
+    previous_file = str(tmp_path / "S26_Y01.txt")
+    next_file = str(tmp_path / "S26_Y02.txt")
+    raw_file_map = {"S26": {1: previous_file, 2: next_file}}
+    raw_dataframes = {
+        previous_file: pd.DataFrame({0: [1.0, 2.0, 0.0, 3.0, np.nan, 4.0]}),
+        next_file: pd.DataFrame({0: [5.0, 6.0, 7.0, 8.0, 9.0]}),
+    }
+    next_before = raw_dataframes[next_file][0].copy()
+
+    result = apply_level_shift_correction(
+        ("1995 (Y01) to 1996 (Y02)", "Sensor 01", 0.9),
+        raw_file_map,
+        raw_dataframes,
+    )
+
+    assert result["Status"] == "Skipped"
+    assert result["Rationale"] == (
+        "Insufficient valid readings for sensor window "
+        "(Y01 tail: 4, Y02 head: 5; need 5)"
+    )
+    assert result["Calculated_Level_Shift"] is None
+    pd.testing.assert_series_equal(raw_dataframes[next_file][0], next_before)
+
+
+def test_all_sentinel_next_boundary_skips_without_modifying_next_file(tmp_path):
+    previous_file = str(tmp_path / "S26_Y01.txt")
+    next_file = str(tmp_path / "S26_Y02.txt")
+    raw_file_map = {"S26": {1: previous_file, 2: next_file}}
+    raw_dataframes = {
+        previous_file: pd.DataFrame({0: [10.0] * 5}),
+        next_file: pd.DataFrame({0: [0.0, np.nan, 0.0, 0.0, np.nan, 0.0]}),
+    }
+    next_before = raw_dataframes[next_file][0].copy()
+
+    result = apply_level_shift_correction(
+        ("1995 (Y01) to 1996 (Y02)", "Sensor 01", 0.9),
+        raw_file_map,
+        raw_dataframes,
+    )
+
+    assert result["Status"] == "Skipped"
+    assert result["Rationale"] == (
+        "Insufficient valid readings for sensor window "
+        "(Y01 tail: 5, Y02 head: 0; need 5)"
+    )
+    assert result["Calculated_Level_Shift"] is None
+    pd.testing.assert_series_equal(raw_dataframes[next_file][0], next_before)
 
 
 def test_chained_level_shifts_preserve_zero_sentinels_in_tail_average(tmp_path):
@@ -97,31 +205,31 @@ def test_chained_level_shifts_preserve_zero_sentinels_in_tail_average(tmp_path):
 
     assert first_result["Calculated_Level_Shift"] == pytest.approx(-10.0)
     np.testing.assert_array_equal(raw_dataframes[middle_file][0].iloc[-5:-1], [0.0] * 4)
-    expected_tail_average = np.mean([30.0])
+    expected_tail_average = np.mean([10.0] * 4 + [30.0])
     expected_next_average = np.mean([10.0] * 5)
     assert second_result["Calculated_Level_Shift"] == pytest.approx(
         expected_tail_average - expected_next_average
     )
     assert raw_dataframes[middle_file][0].iloc[-1] == 30.0
-    np.testing.assert_allclose(raw_dataframes[next_file][0], [30.0] * 5)
+    np.testing.assert_allclose(raw_dataframes[next_file][0], [14.0] * 5)
 
 
 def test_calculate_non_zero_average_all_zeros():
     """Test with all zero values."""
     series = pd.Series([0.0, 0.0, 0.0])
-    assert calculate_non_zero_average(series) == 0.0
+    assert calculate_non_zero_average(series) is None
 
 
 def test_calculate_non_zero_average_empty():
     """Test with an empty series."""
     series = pd.Series([], dtype=float)
-    assert calculate_non_zero_average(series) == 0.0
+    assert calculate_non_zero_average(series) is None
 
 
 def test_calculate_non_zero_average_all_nans():
     """Test with all NaN values."""
     series = pd.Series([np.nan, np.nan])
-    assert calculate_non_zero_average(series) == 0.0
+    assert calculate_non_zero_average(series) is None
 
 
 def test_calculate_non_zero_average_numeric_strings():
@@ -133,7 +241,7 @@ def test_calculate_non_zero_average_numeric_strings():
 def test_calculate_non_zero_average_non_numeric_strings():
     """Test with non-numeric strings that coerce to NaN."""
     series = pd.Series(["a", "b"])
-    assert calculate_non_zero_average(series) == 0.0
+    assert calculate_non_zero_average(series) is None
 
 
 def test_calculate_non_zero_average_mixed_strings():
