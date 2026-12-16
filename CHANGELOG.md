@@ -126,6 +126,7 @@
 - docs: correct output paths, CI test scope and the closed pandas spike \(consolidates \#639, \#697\) [\#703](https://github.com/abhimehro/series_correction_project_updated/pull/703) ([abhimehro](https://github.com/abhimehro))
 - test: add coordinated scientific reference fixtures \(v1.0.0\) [\#699](https://github.com/abhimehro/series_correction_project_updated/pull/699) ([abhimehro](https://github.com/abhimehro))
 - fix\(packaging\): fail closed on missing dependency metadata [\#698](https://github.com/abhimehro/series_correction_project_updated/pull/698) ([abhimehro](https://github.com/abhimehro))
+- fix\(refined\): average last/first 5 valid readings and skip insufficient boundaries [\#695](https://github.com/abhimehro/series_correction_project_updated/pull/695) ([abhimehro](https://github.com/abhimehro))
 - docs: add repository security model [\#694](https://github.com/abhimehro/series_correction_project_updated/pull/694) ([abhimehro](https://github.com/abhimehro))
 - chore\(deps-dev\): bump pylint from 4.1.3 to 4.1.4 in /scripts [\#687](https://github.com/abhimehro/series_correction_project_updated/pull/687) ([dependabot[bot]](https://github.com/apps/dependabot))
 - security: contain RIVER\_MILE\_MAP\_PATH to working directory \(CWE-22\) [\#684](https://github.com/abhimehro/series_correction_project_updated/pull/684) ([abhimehro](https://github.com/abhimehro))
