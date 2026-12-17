@@ -392,7 +392,17 @@ def test_unreadable_json_map_raises_processing_error(tmp_path, monkeypatch):
         )
 
 
-@pytest.mark.parametrize("content", ["", "A,B\n1,2\n", "SENSOR_ID,RIVER_MILE\n"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "A,B\n1,2\n",
+        "SENSOR_ID,RIVER_MILE\n",
+        "SENSOR_ID,RIVER_MILE\n26,unknown\n",
+        "SENSOR_ID,RIVER_MILE\n26,54.0\n27,\n",
+        "SENSOR_ID,RIVER_MILE\n26,inf\n",
+    ],
+)
 def test_malformed_csv_map_raises_processing_error(tmp_path, monkeypatch, content):
     (tmp_path / "map.csv").write_text(content, encoding="utf-8")
     monkeypatch.chdir(tmp_path)

@@ -555,10 +555,18 @@ def _sensor_map_from_payload(payload: Any) -> dict[str, Any]:
 
 def _is_valid_sensor_entry(sensor_id: Any, river_mile: Any) -> bool:
     """Return True for an integer-like sensor ID and a finite, non-bool mile."""
+    try:
+        int(sensor_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return _is_valid_river_mile(river_mile)
+
+
+def _is_valid_river_mile(river_mile: Any) -> bool:
+    """Return True for a finite number or numeric string (booleans rejected)."""
     if isinstance(river_mile, bool):
         return False
     try:
-        int(sensor_id)
         return math.isfinite(float(river_mile))
     except (TypeError, ValueError, OverflowError):
         return False
@@ -596,6 +604,8 @@ def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
         rm_df = pd.read_csv(rm_map_path)
         if rm_df.empty:
             raise ValueError("River mile map CSV has no rows")
+        if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
+            raise ValueError("River mile map CSV has an invalid RIVER_MILE")
         sensor_to_river = rm_df.set_index("SENSOR_ID")["RIVER_MILE"].to_dict()
         river_to_sensors = rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
     except (OSError, UnicodeDecodeError, KeyError, ValueError) as err:
