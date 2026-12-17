@@ -660,6 +660,11 @@ def test_batch_process_config_not_found(mock_dependencies, mock_config_loader, c
     Test scenario where config file is not found.
     """
     mock_config_loader.side_effect = FileNotFoundError()
+    # mock_dependencies marks every path as present and stubs open() to empty
+    # bytes. The packaged JSON map must not be parsed from that stub.
+    mock_dependencies["isfile"].side_effect = (
+        lambda path: not str(path).endswith("river_mile_map.json")
+    )
 
     series_selection = 26
     river_miles = None

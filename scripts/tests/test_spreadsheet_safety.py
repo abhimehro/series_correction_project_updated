@@ -275,3 +275,174 @@ def test_write_csv_safely_sanitizes_custom_header_and_index_label():
     assert header_line == "'=idx,'=header"
     data_line = output.strip().split("\n")[1]
     assert data_line.startswith("'=row,'=1")
+
+
+# -----------------------------------------------------------------------------
+# River-mile map fallback (#499 recovery; #576, #597)
+# -----------------------------------------------------------------------------
+
+
+def _write_series_files(data_dir):
+    data_dir.mkdir()
+    for name in ("S26_Y01.txt", "S27_Y01.txt"):
+        (data_dir / name).write_text("0 1\n1 2\n", encoding="utf-8")
+
+
+def _load_config_file(tmp_path, monkeypatch, payload):
+    monkeypatch.setattr(batch_correction, "load_config_func", loaders.load_config)
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(payload), encoding="utf-8")
+    # pylint: disable=protected-access
+    return batch_correction._load_and_enrich_config(str(config_path))
+
+
+def test_packaged_map_is_fallback_when_nothing_configured(tmp_path, monkeypatch):
+    config = _load_config_file(tmp_path, monkeypatch, {})
+
+    assert config["SENSOR_TO_RIVER"]["1"] == 54.0
+    # RIVER_TO_SENSORS is rebuilt from the loaded sensor map.
+    assert config["RIVER_TO_SENSORS"]["54.0"] == [1, 2]
+    assert config["RIVER_TO_SENSORS"]["17.0"] == [25, 26, 27]
+    # pylint: disable=protected-access
+    assert (
+        config[batch_correction._RIVER_MAP_SOURCE_KEY]
+        == batch_correction._PACKAGED_MAP_SOURCE
+    )
+
+
+def test_packaged_map_never_overrides_inline_sensor_map(tmp_path, monkeypatch):
+    inline = {"26": 54.0, "27": 53.0}
+    config = _load_config_file(tmp_path, monkeypatch, {"SENSOR_TO_RIVER": inline})
+
+    assert config["SENSOR_TO_RIVER"] == inline
+    assert "RIVER_TO_SENSORS" not in config
+    # pylint: disable=protected-access
+    assert batch_correction._RIVER_MAP_SOURCE_KEY not in config
+
+
+@pytest.mark.parametrize("configured_path", ["", "missing_map.json"])
+def test_configured_map_path_disables_fallback(tmp_path, monkeypatch, configured_path):
+    config = _load_config_file(
+        tmp_path, monkeypatch, {"RIVER_MILE_MAP_PATH": configured_path}
+    )
+
+    assert "SENSOR_TO_RIVER" not in config
+    assert "RIVER_TO_SENSORS" not in config
+
+
+def test_configured_json_map_refreshes_river_to_sensors(tmp_path, monkeypatch):
+    (tmp_path / "custom.JSON").write_text(
+        json.dumps({"SENSOR_TO_RIVER": {"26": "54.0", "27": 53}}), encoding="utf-8"
+    )
+    config = _load_config_file(
+        tmp_path,
+        monkeypatch,
+        {
+            "RIVER_MILE_MAP_PATH": "custom.JSON",
+            "SENSOR_TO_RIVER": {"3": 51.9},
+            "RIVER_TO_SENSORS": {"51.9": [3]},
+        },
+    )
+
+    assert config["SENSOR_TO_RIVER"] == {"26": "54.0", "27": 53}
+    assert config["RIVER_TO_SENSORS"] == {"54.0": [26], "53.0": [27]}
+    # pylint: disable=protected-access
+    assert batch_correction._RIVER_MAP_SOURCE_KEY not in config
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"{not json",
+        b"\xff\xfe\x00bad",
+        b"[]",
+        b"{}",
+        b'{"SENSOR_TO_RIVER": {}}',
+        b'{"SENSOR_TO_RIVER": {"x": 54.0}}',
+        b'{"SENSOR_TO_RIVER": {"1": true}}',
+        b'{"SENSOR_TO_RIVER": {"1": "NaN"}}',
+    ],
+)
+def test_malformed_json_map_raises_processing_error(tmp_path, monkeypatch, content):
+    (tmp_path / "map.json").write_bytes(content)
+    original = {"3": 51.9}
+    monkeypatch.chdir(tmp_path)
+    config = {"RIVER_MILE_MAP_PATH": "map.json", "SENSOR_TO_RIVER": original}
+
+    with pytest.raises(batch_correction.ProcessingError):
+        # pylint: disable=protected-access
+        batch_correction._enrich_config_with_river_mappings(config)
+
+    assert config["SENSOR_TO_RIVER"] is original
+
+
+def test_unreadable_json_map_raises_processing_error(tmp_path, monkeypatch):
+    (tmp_path / "map.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    def deny(*_args, **_kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("builtins.open", deny)
+    with pytest.raises(batch_correction.ProcessingError, match="unreadable"):
+        # pylint: disable=protected-access
+        batch_correction._enrich_config_with_river_mappings(
+            {"RIVER_MILE_MAP_PATH": "map.json"}
+        )
+
+
+@pytest.mark.parametrize("content", ["", "A,B\n1,2\n"])
+def test_malformed_csv_map_raises_processing_error(tmp_path, monkeypatch, content):
+    (tmp_path / "map.csv").write_text(content, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(batch_correction.ProcessingError, match="CSV"):
+        # pylint: disable=protected-access
+        batch_correction._enrich_config_with_river_mappings(
+            {"RIVER_MILE_MAP_PATH": "map.csv"}
+        )
+
+
+def test_malformed_packaged_map_raises_processing_error(tmp_path, monkeypatch):
+    bad = tmp_path / "river_mile_map.json"
+    bad.write_text("{oops", encoding="utf-8")
+    monkeypatch.setattr(batch_correction, "_PACKAGED_RIVER_MILE_MAP", str(bad))
+
+    with pytest.raises(batch_correction.ProcessingError):
+        # pylint: disable=protected-access
+        batch_correction._enrich_config_with_river_mappings({})
+
+
+@pytest.mark.parametrize("river_miles", [None, [54.0]])
+def test_series_all_with_packaged_map_keeps_filename_selection(
+    tmp_path, monkeypatch, river_miles
+):
+    data_dir = tmp_path / "data"
+    _write_series_files(data_dir)
+    config = _load_config_file(tmp_path, monkeypatch, {"RAW_DATA_DIR": str(data_dir)})
+    assert len(config["SENSOR_TO_RIVER"]) == 32
+
+    # pylint: disable=protected-access
+    series = batch_correction._determine_series_to_process(
+        "all", river_miles, config, str(data_dir)
+    )
+    assert series == [26, 27]
+
+
+def test_series_all_with_inline_map_keeps_main_selection(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    _write_series_files(data_dir)
+    config = _load_config_file(
+        tmp_path,
+        monkeypatch,
+        {"RAW_DATA_DIR": str(data_dir), "SENSOR_TO_RIVER": {"26": 54.0, "27": 53.0}},
+    )
+
+    # pylint: disable=protected-access
+    assert batch_correction._determine_series_to_process(
+        "all", None, config, str(data_dir)
+    ) == [26, 27]
+    assert batch_correction._determine_series_to_process(
+        "all", [54.0], config, str(data_dir)
+    ) == [26]
