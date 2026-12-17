@@ -498,16 +498,7 @@ def _enrich_config_with_river_mappings(config_data):
         ProcessingError: A selected map file is unreadable or malformed.
     """
     if "RIVER_MILE_MAP_PATH" in config_data:
-        resolved = _safe_rm_map_path(config_data["RIVER_MILE_MAP_PATH"])
-        if resolved is None or not os.path.isfile(resolved):
-            return
-        if resolved.lower().endswith(".json"):
-            _load_river_map_json(config_data, resolved)
-        else:
-            _load_river_map_csv(config_data, resolved)
-        if resolved == os.path.realpath(_PACKAGED_RIVER_MILE_MAP):
-            # The bundled map stays sensor-keyed however it is selected (#576).
-            config_data[_RIVER_MAP_SOURCE_KEY] = _PACKAGED_MAP_SOURCE
+        _load_configured_river_map(config_data)
         return
     if "SENSOR_TO_RIVER" in config_data:
         return
@@ -520,6 +511,20 @@ def _enrich_config_with_river_mappings(config_data):
     log.info("Loaded packaged sensor river-mile map as fallback")
 
 
+def _load_configured_river_map(config_data: dict[str, Any]) -> None:
+    """Load the map at RIVER_MILE_MAP_PATH when it is a cwd-contained file."""
+    resolved = _safe_rm_map_path(config_data["RIVER_MILE_MAP_PATH"])
+    if resolved is None or not os.path.isfile(resolved):
+        return
+    if resolved.lower().endswith(".json"):
+        _load_river_map_json(config_data, resolved)
+    else:
+        _load_river_map_csv(config_data, resolved)
+    if resolved == os.path.realpath(_PACKAGED_RIVER_MILE_MAP):
+        # The bundled map stays sensor-keyed however it is selected (#576).
+        config_data[_RIVER_MAP_SOURCE_KEY] = _PACKAGED_MAP_SOURCE
+
+
 def _validated_sensor_map(payload: Any) -> dict[str, Any]:
     """Return the SENSOR_TO_RIVER mapping from a parsed JSON map payload.
 
@@ -527,6 +532,17 @@ def _validated_sensor_map(payload: Any) -> dict[str, Any]:
     numeric strings (booleans rejected). Every entry is checked before the
     caller replaces any configuration.
     """
+    sensor_to_river = _sensor_map_from_payload(payload)
+    for sensor_id, river_mile in sensor_to_river.items():
+        if not _is_valid_sensor_entry(sensor_id, river_mile):
+            raise ProcessingError(
+                f"River mile map JSON has an invalid SENSOR_TO_RIVER entry: {sensor_id!r}"
+            )
+    return sensor_to_river
+
+
+def _sensor_map_from_payload(payload: Any) -> dict[str, Any]:
+    """Return the non-empty SENSOR_TO_RIVER object from a JSON map payload."""
     if not isinstance(payload, dict):
         raise ProcessingError("River mile map JSON must be an object")
     sensor_to_river = payload.get("SENSOR_TO_RIVER")
@@ -534,11 +550,6 @@ def _validated_sensor_map(payload: Any) -> dict[str, Any]:
     # disable river-mile filtering while looking like a successful load.
     if not isinstance(sensor_to_river, dict) or not sensor_to_river:
         raise ProcessingError("River mile map JSON missing SENSOR_TO_RIVER")
-    for sensor_id, river_mile in sensor_to_river.items():
-        if not _is_valid_sensor_entry(sensor_id, river_mile):
-            raise ProcessingError(
-                f"River mile map JSON has an invalid SENSOR_TO_RIVER entry: {sensor_id!r}"
-            )
     return sensor_to_river
 
 
