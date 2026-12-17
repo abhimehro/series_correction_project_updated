@@ -505,6 +505,9 @@ def _enrich_config_with_river_mappings(config_data):
             _load_river_map_json(config_data, resolved)
         else:
             _load_river_map_csv(config_data, resolved)
+        if resolved == os.path.realpath(_PACKAGED_RIVER_MILE_MAP):
+            # The bundled map stays sensor-keyed however it is selected (#576).
+            config_data[_RIVER_MAP_SOURCE_KEY] = _PACKAGED_MAP_SOURCE
         return
     if "SENSOR_TO_RIVER" in config_data:
         return
@@ -532,15 +535,22 @@ def _validated_sensor_map(payload: Any) -> dict[str, Any]:
     if not isinstance(sensor_to_river, dict) or not sensor_to_river:
         raise ProcessingError("River mile map JSON missing SENSOR_TO_RIVER")
     for sensor_id, river_mile in sensor_to_river.items():
-        try:
-            int(sensor_id)
-            if isinstance(river_mile, bool) or not math.isfinite(float(river_mile)):
-                raise ValueError("River mile must be a finite number")
-        except (TypeError, ValueError, OverflowError):
+        if not _is_valid_sensor_entry(sensor_id, river_mile):
             raise ProcessingError(
                 f"River mile map JSON has an invalid SENSOR_TO_RIVER entry: {sensor_id!r}"
-            ) from None
+            )
     return sensor_to_river
+
+
+def _is_valid_sensor_entry(sensor_id: Any, river_mile: Any) -> bool:
+    """Return True for an integer-like sensor ID and a finite, non-bool mile."""
+    if isinstance(river_mile, bool):
+        return False
+    try:
+        int(sensor_id)
+        return math.isfinite(float(river_mile))
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _load_river_map_json(config_data: dict[str, Any], rm_map_path: str) -> None:
@@ -573,6 +583,8 @@ def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
     """
     try:
         rm_df = pd.read_csv(rm_map_path)
+        if rm_df.empty:
+            raise ValueError("River mile map CSV has no rows")
         sensor_to_river = rm_df.set_index("SENSOR_ID")["RIVER_MILE"].to_dict()
         river_to_sensors = rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
     except (OSError, UnicodeDecodeError, KeyError, ValueError) as err:

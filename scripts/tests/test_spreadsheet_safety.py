@@ -392,7 +392,7 @@ def test_unreadable_json_map_raises_processing_error(tmp_path, monkeypatch):
         )
 
 
-@pytest.mark.parametrize("content", ["", "A,B\n1,2\n"])
+@pytest.mark.parametrize("content", ["", "A,B\n1,2\n", "SENSOR_ID,RIVER_MILE\n"])
 def test_malformed_csv_map_raises_processing_error(tmp_path, monkeypatch, content):
     (tmp_path / "map.csv").write_text(content, encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -446,3 +446,29 @@ def test_series_all_with_inline_map_keeps_main_selection(tmp_path, monkeypatch):
     assert batch_correction._determine_series_to_process(
         "all", [54.0], config, str(data_dir)
     ) == [26]
+
+
+def test_explicit_bundled_map_path_is_not_used_for_series(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    _write_series_files(data_dir)
+    bundled = tmp_path / "scripts" / "river_mile_map.json"
+    bundled.parent.mkdir()
+    bundled.write_text(
+        json.dumps({"SENSOR_TO_RIVER": {"1": 54.0, "2": 54.0, "3": 53.0}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(batch_correction, "_PACKAGED_RIVER_MILE_MAP", str(bundled))
+    config = _load_config_file(
+        tmp_path,
+        monkeypatch,
+        {
+            "RAW_DATA_DIR": str(data_dir),
+            "RIVER_MILE_MAP_PATH": "scripts/river_mile_map.json",
+        },
+    )
+    assert config["SENSOR_TO_RIVER"]["1"] == 54.0
+
+    # pylint: disable=protected-access
+    assert batch_correction._determine_series_to_process(
+        "all", [54.0, 53.0], config, str(data_dir)
+    ) == [26, 27]
