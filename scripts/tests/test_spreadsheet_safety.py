@@ -401,6 +401,8 @@ def test_unreadable_json_map_raises_processing_error(tmp_path, monkeypatch):
         "SENSOR_ID,RIVER_MILE\n26,unknown\n",
         "SENSOR_ID,RIVER_MILE\n26,54.0\n27,\n",
         "SENSOR_ID,RIVER_MILE\n26,inf\n",
+        "SENSOR_ID,RIVER_MILE\n26.5,54.0\n",
+        "SENSOR_ID,RIVER_MILE\n26,54.0\n,55.0\n",
     ],
 )
 def test_malformed_csv_map_raises_processing_error(tmp_path, monkeypatch, content):
@@ -482,3 +484,34 @@ def test_explicit_bundled_map_path_is_not_used_for_series(tmp_path, monkeypatch)
     assert batch_correction._determine_series_to_process(
         "all", [54.0, 53.0], config, str(data_dir)
     ) == [26, 27]
+
+
+def test_csv_map_integral_float_sensor_ids_become_ints(tmp_path, monkeypatch):
+    (tmp_path / "map.csv").write_text(
+        "SENSOR_ID,RIVER_MILE\n26.0,54.0\n27,55.0\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    config = {"RIVER_MILE_MAP_PATH": "map.csv"}
+
+    # pylint: disable=protected-access
+    batch_correction._enrich_config_with_river_mappings(config)
+
+    assert config["SENSOR_TO_RIVER"] == {26: 54.0, 27: 55.0}
+    assert config["RIVER_TO_SENSORS"] == {54.0: [26], 55.0: [27]}
+
+
+@pytest.mark.parametrize(
+    ("sensor_id", "fractional"),
+    [
+        ("26.5", True),
+        (26.5, True),
+        ("nan", True),
+        (26.0, False),
+        ("26", False),
+        ("S26", False),
+        (True, False),
+    ],
+)
+def test_fractional_csv_sensor_id_detection(sensor_id, fractional):
+    # pylint: disable=protected-access
+    assert batch_correction._is_fractional_sensor_id(sensor_id) is fractional

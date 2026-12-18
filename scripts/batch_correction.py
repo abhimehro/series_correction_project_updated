@@ -562,6 +562,21 @@ def _is_valid_sensor_entry(sensor_id: Any, river_mile: Any) -> bool:
     return _is_valid_river_mile(river_mile)
 
 
+def _is_fractional_sensor_id(sensor_id: Any) -> bool:
+    """Return True for a numeric sensor ID that is not a whole number.
+
+    Labels such as "S26" are left alone; 26.5 or NaN would otherwise be
+    truncated by int() onto a different series.
+    """
+    if isinstance(sensor_id, bool):
+        return False
+    try:
+        value = float(sensor_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return not (math.isfinite(value) and value.is_integer())
+
+
 def _is_valid_river_mile(river_mile: Any) -> bool:
     """Return True for a finite number or numeric string (booleans rejected)."""
     if isinstance(river_mile, bool):
@@ -606,6 +621,10 @@ def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
             raise ValueError("River mile map CSV has no rows")
         if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
             raise ValueError("River mile map CSV has an invalid RIVER_MILE")
+        if any(_is_fractional_sensor_id(sensor) for sensor in rm_df["SENSOR_ID"]):
+            raise ValueError("River mile map CSV has a fractional SENSOR_ID")
+        if pd.api.types.is_float_dtype(rm_df["SENSOR_ID"]):
+            rm_df["SENSOR_ID"] = rm_df["SENSOR_ID"].astype(int)
         sensor_to_river = rm_df.set_index("SENSOR_ID")["RIVER_MILE"].to_dict()
         river_to_sensors = rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
     except (OSError, UnicodeDecodeError, KeyError, ValueError) as err:
