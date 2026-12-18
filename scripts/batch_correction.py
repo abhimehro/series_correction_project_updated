@@ -12,7 +12,9 @@ scripts/tests/test_batch_correction.py.
 # ---------------------------------------------------------------------------
 # Imports
 # ---------------------------------------------------------------------------
+import json
 import logging
+import math
 import os
 import re
 from collections.abc import Iterator
@@ -27,6 +29,13 @@ from scripts import spreadsheet_safety
 _FILE_NAME_REGEX = re.compile(r"S(.+?)_Y(\d+)\.txt$")
 _DEFAULT_BASE_YEAR = 1995
 SUMMARY_FILENAME = "Batch_Processing_Summary.csv"
+# Packaged sensor-keyed river-mile map, used only when the config sets
+# neither RIVER_MILE_MAP_PATH nor an inline SENSOR_TO_RIVER (#597).
+_PACKAGED_RIVER_MILE_MAP = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "river_mile_map.json"
+)
+_RIVER_MAP_SOURCE_KEY = "_RIVER_MILE_MAP_SOURCE"
+_PACKAGED_MAP_SOURCE = "packaged_sensor_map"
 
 # Import optional dependencies from the helper module if possible
 try:
@@ -233,6 +242,11 @@ def _determine_series_to_process(
     """
     rm_map_key = "SENSOR_TO_RIVER"
     sensor_to_rm_map = config_data.get(rm_map_key, {})
+    if config_data.get(_RIVER_MAP_SOURCE_KEY) == _PACKAGED_MAP_SOURCE:
+        # NOTE: the packaged map is keyed by sensor number, not series ID
+        # (#576). Treating its keys as series would make --series all pick
+        # series 1-32, so selection keeps main's filename-based behavior.
+        sensor_to_rm_map = {}
     rm_to_sensors_map = _build_rm_to_sensors_map(sensor_to_rm_map)
 
     if isinstance(series_selection, str) and series_selection.lower() == "all":
@@ -467,18 +481,158 @@ def _safe_rm_map_path(rm_map_path):
 
 
 def _enrich_config_with_river_mappings(config_data):
-    """Enrich configuration with river mile mappings if available."""
-    rm_map_path = config_data.get("RIVER_MILE_MAP_PATH", "scripts/river_mile_map.csv")
-    resolved = _safe_rm_map_path(rm_map_path)
+    """Enrich configuration with river mile mappings if available.
+
+    Precedence (user config always wins, #597):
+
+    1. ``RIVER_MILE_MAP_PATH`` set (any value): load that file if it is a
+       cwd-contained regular file. A case-insensitive ``.json`` suffix uses
+       the JSON loader; anything else uses the CSV loader. An empty or
+       missing path leaves the configuration unchanged.
+    2. Inline ``SENSOR_TO_RIVER`` present: leave the configuration unchanged.
+    3. Neither set: fall back to the packaged ``river_mile_map.json``. That
+       map is keyed by sensor number, so it is tagged and not used to pick
+       series (#576).
+
+    Raises:
+        ProcessingError: A selected map file is unreadable or malformed.
+    """
+    if "RIVER_MILE_MAP_PATH" in config_data:
+        _load_configured_river_map(config_data)
+        return
+    if "SENSOR_TO_RIVER" in config_data:
+        return
+    # SECURITY: fixed module-relative path, not user input, so the cwd
+    # containment check for configured paths does not apply here.
+    if not os.path.isfile(_PACKAGED_RIVER_MILE_MAP):
+        return
+    _load_river_map_json(config_data, _PACKAGED_RIVER_MILE_MAP)
+    config_data[_RIVER_MAP_SOURCE_KEY] = _PACKAGED_MAP_SOURCE
+    log.info("Loaded packaged sensor river-mile map as fallback")
+
+
+def _load_configured_river_map(config_data: dict[str, Any]) -> None:
+    """Load the map at RIVER_MILE_MAP_PATH when it is a cwd-contained file."""
+    resolved = _safe_rm_map_path(config_data["RIVER_MILE_MAP_PATH"])
     if resolved is None or not os.path.isfile(resolved):
         return
-    rm_df = pd.read_csv(resolved)
-    config_data["SENSOR_TO_RIVER"] = rm_df.set_index("SENSOR_ID")[
-        "RIVER_MILE"
-    ].to_dict()
-    config_data["RIVER_TO_SENSORS"] = (
-        rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
-    )
+    if resolved.lower().endswith(".json"):
+        _load_river_map_json(config_data, resolved)
+    else:
+        _load_river_map_csv(config_data, resolved)
+    if resolved == os.path.realpath(_PACKAGED_RIVER_MILE_MAP):
+        # The bundled map stays sensor-keyed however it is selected (#576).
+        config_data[_RIVER_MAP_SOURCE_KEY] = _PACKAGED_MAP_SOURCE
+
+
+def _validated_sensor_map(payload: Any) -> dict[str, Any]:
+    """Return the SENSOR_TO_RIVER mapping from a parsed JSON map payload.
+
+    Sensor IDs must be integer-convertible and river miles finite numbers or
+    numeric strings (booleans rejected). Every entry is checked before the
+    caller replaces any configuration.
+    """
+    sensor_to_river = _sensor_map_from_payload(payload)
+    for sensor_id, river_mile in sensor_to_river.items():
+        if not _is_valid_sensor_entry(sensor_id, river_mile):
+            raise ProcessingError(
+                f"River mile map JSON has an invalid SENSOR_TO_RIVER entry: {sensor_id!r}"
+            )
+    return sensor_to_river
+
+
+def _sensor_map_from_payload(payload: Any) -> dict[str, Any]:
+    """Return the non-empty SENSOR_TO_RIVER object from a JSON map payload."""
+    if not isinstance(payload, dict):
+        raise ProcessingError("River mile map JSON must be an object")
+    sensor_to_river = payload.get("SENSOR_TO_RIVER")
+    # SECURITY: reject unexpected shapes so a swapped file cannot silently
+    # disable river-mile filtering while looking like a successful load.
+    if not isinstance(sensor_to_river, dict) or not sensor_to_river:
+        raise ProcessingError("River mile map JSON missing SENSOR_TO_RIVER")
+    return sensor_to_river
+
+
+def _is_valid_sensor_entry(sensor_id: Any, river_mile: Any) -> bool:
+    """Return True for an integer-like sensor ID and a finite, non-bool mile."""
+    try:
+        int(sensor_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return _is_valid_river_mile(river_mile)
+
+
+def _is_fractional_sensor_id(sensor_id: Any) -> bool:
+    """Return True for a numeric sensor ID that is not a whole number.
+
+    Labels such as "S26" are left alone; 26.5 or NaN would otherwise be
+    truncated by int() onto a different series.
+    """
+    if isinstance(sensor_id, bool):
+        return False
+    try:
+        value = float(sensor_id)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return not (math.isfinite(value) and value.is_integer())
+
+
+def _is_valid_river_mile(river_mile: Any) -> bool:
+    """Return True for a finite number or numeric string (booleans rejected)."""
+    if isinstance(river_mile, bool):
+        return False
+    try:
+        return math.isfinite(float(river_mile))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def _load_river_map_json(config_data: dict[str, Any], rm_map_path: str) -> None:
+    """Replace SENSOR_TO_RIVER and RIVER_TO_SENSORS from a UTF-8 JSON map.
+
+    RIVER_TO_SENSORS is always rebuilt from the validated SENSOR_TO_RIVER so
+    the two maps cannot disagree.
+
+    Raises:
+        ProcessingError: The file is unreadable, not valid JSON, or invalid.
+    """
+    try:
+        with open(rm_map_path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        log.error("Cannot read river mile map %s: %s", rm_map_path, type(err).__name__)
+        raise ProcessingError(
+            "River mile map is unreadable or not valid JSON"
+        ) from None
+    sensor_to_river = _validated_sensor_map(payload)
+    config_data["SENSOR_TO_RIVER"] = sensor_to_river
+    config_data["RIVER_TO_SENSORS"] = _build_rm_to_sensors_map(sensor_to_river)
+
+
+def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
+    """Replace SENSOR_TO_RIVER and RIVER_TO_SENSORS from a SENSOR_ID/RIVER_MILE CSV.
+
+    Raises:
+        ProcessingError: The file is unreadable or lacks the required columns.
+    """
+    try:
+        rm_df = pd.read_csv(rm_map_path)
+        if rm_df.empty:
+            raise ValueError("River mile map CSV has no rows")
+        if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
+            raise ValueError("River mile map CSV has an invalid RIVER_MILE")
+        if any(_is_fractional_sensor_id(sensor) for sensor in rm_df["SENSOR_ID"]):
+            raise ValueError("River mile map CSV has a fractional SENSOR_ID")
+        if pd.api.types.is_float_dtype(rm_df["SENSOR_ID"]):
+            rm_df["SENSOR_ID"] = rm_df["SENSOR_ID"].astype(int)
+        sensor_to_river = rm_df.set_index("SENSOR_ID")["RIVER_MILE"].to_dict()
+        river_to_sensors = rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
+    except (OSError, UnicodeDecodeError, KeyError, ValueError) as err:
+        # NOTE: pandas ParserError and EmptyDataError subclass ValueError.
+        log.error("Cannot read river mile map %s: %s", rm_map_path, type(err).__name__)
+        raise ProcessingError("River mile map CSV is unreadable or malformed") from None
+    config_data["SENSOR_TO_RIVER"] = sensor_to_river
+    config_data["RIVER_TO_SENSORS"] = river_to_sensors
 
 
 def _ensure_output_directory(output_dir, dry_run):
