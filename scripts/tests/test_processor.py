@@ -389,3 +389,31 @@ def test_process_data_preserves_order_for_duplicate_times():
         .apply(lambda sample_ids: sample_ids.is_monotonic_increasing)
         .all()
     )
+
+
+def test_process_data_preserves_order_for_duplicate_times_with_gap():
+    times = [
+        time + (50 if time >= 120 else 0)
+        for time in range(240)
+        for _ in range(2 if time % 4 == 0 else 1)
+    ]
+    data = pd.DataFrame(
+        {
+            "Time (Seconds)": times,
+            "Value2": np.linspace(1.0, 2.0, len(times)),
+            "Value3": np.linspace(1.0, 2.0, len(times)),
+        }
+    )
+    data["SampleId"] = range(len(data))
+
+    processed_data = process_data(data, config={"value_col": "Value3"})
+    integer_rows = processed_data.loc[
+        processed_data["SampleId"].notna() & processed_data["SampleId"].mod(1).eq(0)
+    ]
+
+    assert len(processed_data) > len(data)
+    assert (
+        integer_rows.groupby("Time (Seconds)")["SampleId"]
+        .apply(lambda sample_ids: sample_ids.is_monotonic_increasing)
+        .all()
+    )
