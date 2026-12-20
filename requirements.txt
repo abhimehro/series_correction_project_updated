@@ -1,0 +1,7 @@
+# Fully pinned runtime lock mirror of pyproject.toml [project].dependencies.
+# Authoritative pins: pyproject.toml. Keep this file, scripts/requirements.txt,
+# and scripts/requirements-dev.txt in lockstep (CI: scripts/check_packaging.py).
+
+pandas==2.3.3
+numpy==2.2.6
+openpyxl==3.1.5

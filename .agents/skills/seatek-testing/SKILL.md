@@ -12,8 +12,8 @@ description: How to install and test the seatek-series-correction package using 
   3.10.16, 3.11.11, 3.12.8).
 - Use `3.10` or `3.11` for this project. The GitHub Actions matrix tests these
   versions and the exact wheel pins (`pandas==2.3.3`, `numpy==2.2.6`) are built
-  for them. `setup.py` declares `python_requires=">=3.10"`, so later versions
-  may work but are not continuously validated.
+  for them. `pyproject.toml` declares `requires-python = ">=3.10"`, so later
+  versions may work but are not continuously validated.
 
 ## One-time shell setup
 
@@ -24,12 +24,16 @@ export PATH="$PYENV_ROOT/bin:$PYENV_ROOT/shims:$PATH"
 
 ## Dependency layout
 
-- `scripts/requirements.txt` contains **runtime** dependencies only:
-  `pandas==2.3.3`, `numpy==2.2.6`, `openpyxl==3.1.5`.
+- Authoritative pins: `pyproject.toml` `[project].dependencies` and
+  `[project.optional-dependencies].dev`.
+- `scripts/requirements.txt` mirrors runtime pins only: `pandas==2.3.3`,
+  `numpy==2.2.6`, `openpyxl==3.1.5`.
 - `scripts/requirements-dev.txt` includes runtime deps plus exact dev/test/lint
   pins: `pytest`, `pytest-cov`, `pytest-mock`, `black`, `flake8`, `pylint`.
-- `setup.py` reads `scripts/requirements.txt` for `install_requires`, so
-  `pip install .` or `pip install -e .` installs **only** the runtime set.
+- `pip install .` / `pip install -e .` installs **only** the runtime set from
+  `pyproject.toml`. Use `pip install -e ".[dev]"` or the requirements-dev mirror
+  for tools. CI fails closed via `scripts/check_packaging.py` on missing
+  metadata or pin drift.
 
 ## Install in an isolated venv
 
