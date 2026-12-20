@@ -1,9 +1,11 @@
 import logging
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from scripts.export_comparison_sheets import load_raw_file
 from scripts.processor import correct_jumps, detect_outliers, process_data
 
 
@@ -370,3 +372,20 @@ def test_detect_jumps_custom_parameters():
     data = pd.DataFrame({"value": values})
     jumps = detect_jumps(data, value_col="value", window_size=3, threshold=2.0)
     assert 3 in jumps
+
+
+def test_process_data_preserves_order_for_duplicate_times():
+    raw_path = Path(__file__).resolve().parents[2] / "data" / "S26_Y01.txt"
+    data = load_raw_file(str(raw_path))
+    data["SampleId"] = range(len(data))
+
+    processed_data = process_data(data, config={"value_col": "Value3"})
+    integer_rows = processed_data.loc[
+        processed_data["SampleId"].notna() & processed_data["SampleId"].mod(1).eq(0)
+    ]
+
+    assert (
+        integer_rows.groupby("Time (Seconds)")["SampleId"]
+        .apply(lambda sample_ids: sample_ids.is_monotonic_increasing)
+        .all()
+    )

@@ -329,11 +329,13 @@ def correct_gaps(
     for col in value_cols:
         result_df[col] = result_df[col].copy()
 
-    result_df = result_df.sort_values(by=time_col).reset_index(drop=True)
+    result_df = result_df.sort_values(by=time_col, kind="stable").reset_index(drop=True)
     gaps_df = _build_gaps_dataframe(result_df, gap_indices, time_col)
     if gaps_df is not None:
         result_df = pd.concat([result_df, gaps_df], ignore_index=True)
-        result_df = result_df.sort_values(by=time_col).reset_index(drop=True)
+        result_df = result_df.sort_values(by=time_col, kind="stable").reset_index(
+            drop=True
+        )
 
     log.info(
         "Interpolating values for columns %s using method '%s'.", value_cols, method
@@ -590,7 +592,9 @@ def process_data(
     merged_config["value_col"] = value_col
 
     log.debug("Sorting data by time column: '%s'", time_col)
-    processed_data = processed_data.sort_values(by=time_col).reset_index(drop=True)
+    processed_data = processed_data.sort_values(by=time_col, kind="stable").reset_index(
+        drop=True
+    )
 
     steps = _get_processing_steps(merged_config, time_col, value_col)
     for step in steps:
