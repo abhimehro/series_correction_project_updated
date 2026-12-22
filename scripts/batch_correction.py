@@ -609,6 +609,19 @@ def _load_river_map_json(config_data: dict[str, Any], rm_map_path: str) -> None:
     config_data["RIVER_TO_SENSORS"] = _build_rm_to_sensors_map(sensor_to_river)
 
 
+def _validate_river_map_df(rm_df: pd.DataFrame) -> pd.DataFrame:
+    """Validate and normalize columns of a river-mile map CSV DataFrame."""
+    if rm_df.empty:
+        raise ValueError("River mile map CSV has no rows")
+    if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
+        raise ValueError("River mile map CSV has an invalid RIVER_MILE")
+    if any(_is_fractional_sensor_id(sensor) for sensor in rm_df["SENSOR_ID"]):
+        raise ValueError("River mile map CSV has a fractional SENSOR_ID")
+    if pd.api.types.is_float_dtype(rm_df["SENSOR_ID"]):
+        rm_df["SENSOR_ID"] = rm_df["SENSOR_ID"].astype(int)
+    return rm_df
+
+
 def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
     """Replace SENSOR_TO_RIVER and RIVER_TO_SENSORS from a SENSOR_ID/RIVER_MILE CSV.
 
@@ -616,15 +629,7 @@ def _load_river_map_csv(config_data: dict[str, Any], rm_map_path: str) -> None:
         ProcessingError: The file is unreadable or lacks the required columns.
     """
     try:
-        rm_df = pd.read_csv(rm_map_path)
-        if rm_df.empty:
-            raise ValueError("River mile map CSV has no rows")
-        if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
-            raise ValueError("River mile map CSV has an invalid RIVER_MILE")
-        if any(_is_fractional_sensor_id(sensor) for sensor in rm_df["SENSOR_ID"]):
-            raise ValueError("River mile map CSV has a fractional SENSOR_ID")
-        if pd.api.types.is_float_dtype(rm_df["SENSOR_ID"]):
-            rm_df["SENSOR_ID"] = rm_df["SENSOR_ID"].astype(int)
+        rm_df = _validate_river_map_df(pd.read_csv(rm_map_path))
         sensor_to_river = rm_df.set_index("SENSOR_ID")["RIVER_MILE"].to_dict()
         river_to_sensors = rm_df.groupby("RIVER_MILE")["SENSOR_ID"].agg(list).to_dict()
     except (OSError, UnicodeDecodeError, KeyError, ValueError) as err:
