@@ -328,7 +328,7 @@ def _process_discontinuity(processed_data, config: DiscontinuityConfig):
         )
         if config.sort_time_col:
             processed_data = processed_data.sort_values(
-                by=config.sort_time_col
+                by=config.sort_time_col, kind="stable"
             ).reset_index(drop=True)
     else:
         discontinuity_type = config.step_name.split(" ")[-1].lower()
