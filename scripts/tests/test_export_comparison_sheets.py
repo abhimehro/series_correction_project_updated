@@ -182,6 +182,21 @@ def test_add_outlier_flags_maps_by_time_not_position():
     assert flagged_times.tolist() == [5]
 
 
+def test_merge_pairs_missing_and_duplicate_times_by_occurrence():
+    raw = pd.DataFrame(
+        {TIME_COL: [np.nan, 1, np.nan, 1, np.nan], "Value2": [10, 20, 11, 21, 12]}
+    )
+    processed = pd.DataFrame(
+        {TIME_COL: [1, np.nan, 1, np.nan], "Value2": [200, 100, 210, 110]}
+    )
+
+    merged = merge_dataframes(raw, processed)
+    paired = merged.set_index("Value2_raw")["Value2_processed"].sort_index()
+
+    assert paired.index.tolist() == [10, 11, 12, 20, 21]
+    assert paired.dropna().to_dict() == {10: 100, 11: 110, 20: 200, 21: 210}
+
+
 def test_real_data_round_trip_has_no_cross_product(tmp_path, monkeypatch):
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "output"

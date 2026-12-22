@@ -211,7 +211,8 @@ def load_processed_file(proc_file):
 
 
 def _with_occurrence(df):
-    return df.assign(**{OCCURRENCE_COL: df.groupby(TIME_COL, sort=False).cumcount()})
+    occurrences = df.groupby(TIME_COL, sort=False, dropna=False).cumcount()
+    return df.assign(**{OCCURRENCE_COL: occurrences})
 
 
 def merge_dataframes(raw_df, processed_df):
