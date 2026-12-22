@@ -118,30 +118,15 @@ def test_process_single_file_escapes_malicious_comment(tmp_path, monkeypatch):
     assert result_wb["Comment"].iloc[0] == "'" + payload
 
 
-def test_main_mode_headerless_workbook_round_trip(tmp_path, monkeypatch):
+@pytest.fixture
+def comparison_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, Path]:
     raw_dir = tmp_path / "raw"
     output_dir = tmp_path / "output"
     comparison_dir = output_dir / "comparisons"
     raw_dir.mkdir()
-    output_dir.mkdir()
-    comparison_dir.mkdir()
-
-    values = [1.0, 1.02, 0.98, 1.01, 1.03, 100.0, 0.97, 1.04, 0.99, 1.0]
-    raw_path = raw_dir / "S26_Y01.txt"
-    raw_path.write_text(
-        "\n".join(f"{time} {value}" for time, value in enumerate(values)),
-        encoding="utf-8",
-    )
-
-    batch_correction._process_single_file(
-        26, 1995, 1, str(raw_path), {}, str(output_dir), False
-    )
-
-    proc_path = output_dir / "Year_1995 (Y01)_Data.xlsx"
-    workbook = load_workbook(proc_path, read_only=True, data_only=True)
-    first_cell = workbook.active["A1"].value
-    workbook.close()
-    assert isinstance(first_cell, (int, float))
+    comparison_dir.mkdir(parents=True)
 
     monkeypatch.setattr("scripts.export_comparison_sheets.RAW_DATA_DIR", str(raw_dir))
     monkeypatch.setattr("scripts.export_comparison_sheets.OUTPUT_DIR", str(output_dir))
@@ -153,6 +138,32 @@ def test_main_mode_headerless_workbook_round_trip(tmp_path, monkeypatch):
         raising=False,
     )
 
+    return (
+        raw_dir / "S26_Y01.txt",
+        output_dir / "Year_1995 (Y01)_Data.xlsx",
+        comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx",
+    )
+
+
+def test_main_mode_headerless_workbook_round_trip(
+    comparison_paths: tuple[Path, Path, Path],
+) -> None:
+    raw_path, proc_path, comparison_path = comparison_paths
+    values = [1.0, 1.02, 0.98, 1.01, 1.03, 100.0, 0.97, 1.04, 0.99, 1.0]
+    raw_path.write_text(
+        "\n".join(f"{time} {value}" for time, value in enumerate(values)),
+        encoding="utf-8",
+    )
+
+    batch_correction._process_single_file(
+        26, 1995, 1, str(raw_path), {}, str(proc_path.parent), False
+    )
+
+    workbook = load_workbook(proc_path, read_only=True, data_only=True)
+    first_cell = workbook.active["A1"].value
+    workbook.close()
+    assert isinstance(first_cell, (int, float))
+
     processed = load_processed_file(str(proc_path))
     assert len(processed) == 10
     assert processed.columns.tolist() == ["Time (Seconds)", "Value2"]
@@ -160,7 +171,6 @@ def test_main_mode_headerless_workbook_round_trip(tmp_path, monkeypatch):
 
     _process_single_file(str(proc_path))
 
-    comparison_path = comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx"
     comparison = pd.read_excel(comparison_path, engine="openpyxl")
     assert len(comparison) == 10
     assert comparison["Time (Seconds)"].tolist() == list(range(10))
@@ -197,36 +207,19 @@ def test_merge_pairs_missing_and_duplicate_times_by_occurrence():
     assert paired.dropna().to_dict() == {10: 100, 11: 110, 20: 200, 21: 210}
 
 
-def test_real_data_round_trip_has_no_cross_product(tmp_path, monkeypatch):
-    raw_dir = tmp_path / "raw"
-    output_dir = tmp_path / "output"
-    comparison_dir = output_dir / "comparisons"
-    raw_dir.mkdir()
-    output_dir.mkdir()
-    comparison_dir.mkdir()
-
-    raw_path = raw_dir / "S26_Y01.txt"
+def test_real_data_round_trip_has_no_cross_product(
+    comparison_paths: tuple[Path, Path, Path],
+) -> None:
+    raw_path, proc_path, comparison_path = comparison_paths
     source_path = Path(__file__).resolve().parents[2] / "data" / raw_path.name
     raw_path.write_bytes(source_path.read_bytes())
 
     batch_correction._process_single_file(
-        26, 1995, 1, str(raw_path), {}, str(output_dir), False
-    )
-
-    proc_path = output_dir / "Year_1995 (Y01)_Data.xlsx"
-    monkeypatch.setattr("scripts.export_comparison_sheets.RAW_DATA_DIR", str(raw_dir))
-    monkeypatch.setattr("scripts.export_comparison_sheets.OUTPUT_DIR", str(output_dir))
-    monkeypatch.setattr(
-        "scripts.export_comparison_sheets.COMPARISON_DIR", str(comparison_dir)
-    )
-    monkeypatch.delattr(
-        "scripts.export_comparison_sheets._find_year_file_match._cache",
-        raising=False,
+        26, 1995, 1, str(raw_path), {}, str(proc_path.parent), False
     )
 
     _process_single_file(str(proc_path))
 
-    comparison_path = comparison_dir / "Year_1995 (Y01)_Data_comparison.xlsx"
     comparison = pd.read_excel(comparison_path, engine="openpyxl")
     raw_values = load_raw_file(str(raw_path))["Value3"]
 

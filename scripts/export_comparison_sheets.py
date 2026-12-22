@@ -226,10 +226,13 @@ def merge_dataframes(raw_df, processed_df):
 
 
 def _flag_by_time(merged, raw_df, outlier_indices):
-    # Count occurrences before selecting outliers to keep each sample's original key.
-    raw_keys = _with_occurrence(raw_df[[TIME_COL]]).iloc[outlier_indices]
-    flagged = MultiIndex.from_frame(raw_keys)
-    merged["Outlier_Flag"] = MultiIndex.from_frame(merged[_TIME_KEY]).isin(flagged)
+    flags = False
+    if outlier_indices:
+        # Count occurrences before selecting outliers to keep each sample's original key.
+        raw_keys = _with_occurrence(raw_df[[TIME_COL]]).iloc[outlier_indices]
+        flagged = MultiIndex.from_frame(raw_keys)
+        flags = MultiIndex.from_frame(merged[_TIME_KEY]).isin(flagged)
+    merged["Outlier_Flag"] = flags
     return merged
 
 
