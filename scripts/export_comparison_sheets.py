@@ -20,6 +20,7 @@ os.makedirs(COMPARISON_DIR, exist_ok=True)
 
 TIME_COL = "Time (Seconds)"
 OCCURRENCE_COL = "_time_occurrence"
+_TIME_KEY = [TIME_COL, OCCURRENCE_COL]
 SERIES_FILE_RE = re.compile(r"Series(\d+)_File(\d+)_Processed")
 YEAR_DATA_RE = re.compile(r"Year_(\d+) \(Y(\d+)\)_Data")
 YEAR_FILE_RE = re.compile(r"_Y(\d+)\.txt$")
@@ -165,17 +166,14 @@ def _rename_raw_columns(raw_df):
     return raw_df
 
 
-def _promote_header_row(df):
-    header = df.iloc[0].tolist()
+def _apply_processed_columns(df):
+    header = df.iloc[0].tolist() if not df.empty else []
+    if TIME_COL not in header:
+        return _rename_raw_columns(df)
+
     body = df.iloc[1:].reset_index(drop=True).infer_objects()
     body.columns = header
     return body
-
-
-def _apply_processed_columns(df):
-    if not df.empty and TIME_COL in df.iloc[0].tolist():
-        return _promote_header_row(df)
-    return _rename_raw_columns(df)
 
 
 def load_raw_file(raw_file):
@@ -220,7 +218,7 @@ def merge_dataframes(raw_df, processed_df):
         return merge(
             _with_occurrence(raw_df),
             _with_occurrence(processed_df),
-            on=[TIME_COL, OCCURRENCE_COL],
+            on=_TIME_KEY,
             suffixes=("_raw", "_processed"),
             how="outer",
         )
@@ -228,14 +226,10 @@ def merge_dataframes(raw_df, processed_df):
 
 
 def _flag_by_time(merged, raw_df, outlier_indices):
-    if OCCURRENCE_COL not in merged.columns:
-        return _flag_by_position(merged, outlier_indices)
-
-    raw_keys = _with_occurrence(raw_df).iloc[outlier_indices]
-    flagged = MultiIndex.from_frame(raw_keys[[TIME_COL, OCCURRENCE_COL]])
-    merged["Outlier_Flag"] = MultiIndex.from_frame(
-        merged[[TIME_COL, OCCURRENCE_COL]]
-    ).isin(flagged)
+    # Count occurrences before selecting outliers to keep each sample's original key.
+    raw_keys = _with_occurrence(raw_df[[TIME_COL]]).iloc[outlier_indices]
+    flagged = MultiIndex.from_frame(raw_keys)
+    merged["Outlier_Flag"] = MultiIndex.from_frame(merged[_TIME_KEY]).isin(flagged)
     return merged
 
 
@@ -256,7 +250,7 @@ def add_outlier_flags(merged, raw_df):
 
     vcol = value_cols[1] if len(value_cols) > 1 else value_cols[0]
     outlier_indices = detect_outliers_series(raw_df[vcol])
-    if TIME_COL in raw_df.columns and TIME_COL in merged.columns:
+    if TIME_COL in raw_df.columns and all(col in merged.columns for col in _TIME_KEY):
         return _flag_by_time(merged, raw_df, outlier_indices)
     return _flag_by_position(merged, outlier_indices)
 
