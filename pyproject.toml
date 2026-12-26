@@ -51,7 +51,7 @@ dev = [
   "pytest-mock==3.17.0",
   "black==26.10.1",
   "flake8==7.4.1",
-  "pylint==4.1.4",
+  "pylint==4.1.5",
 ]
 
 [project.scripts]
