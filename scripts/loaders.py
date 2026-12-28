@@ -15,5 +15,11 @@ def load_config(config_path="scripts/config.json"):
     except ValueError:
         raise ValueError("Path traversal detected") from None
 
-    with open(resolved, "r", encoding="utf-8") as f:
-        return json.load(f)
+    # SECURITY: translate missing-file errors to a generic message so the
+    # absolute path from open() is not leaked to callers (CWE-209). Do not
+    # use os.path.exists first — that can mask permission errors as missing.
+    try:
+        with open(resolved, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise FileNotFoundError("Config file not found") from None

@@ -21,8 +21,9 @@ See `AGENTS.md` for the full command table and caveats.
 - Follow `.github/PULL_REQUEST_TEMPLATE.md`.
 - Runtime pins are authoritative in `pyproject.toml` and mirrored in
   `scripts/requirements.txt`. Keep both in lockstep (CI runs
-  `scripts/check_packaging.py`). Do not bump `pandas` to 3.x without an
-  explicit hold/spike decision (issue #430).
+  `scripts/check_packaging.py`). Do not bump `pandas` to 3.x without a new
+  explicit decision. Issue #430, which tracked the spike, was closed as not
+  planned.
 
 ## Code of Conduct
 
