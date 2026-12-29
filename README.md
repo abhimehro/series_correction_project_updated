@@ -177,7 +177,7 @@ seatek-correction --series all --river-miles 54.0 53.0 --years 1995 1996 --dry-r
 ## Configuration
 
 The processing behavior is controlled by a JSON configuration file (default:
-`scripts/config.json`). See `config.json` for the structure. Key sections
+`scripts/config.json`). See `scripts/config.json` for the structure. Key sections
 include:
 
 - **series** (Optional): Mapping series numbers to specific diagnostic or raw
@@ -194,8 +194,16 @@ include:
   - `value_col`: Name of the value column (default: null for auto-detect).
 - **RAW_DATA_DIR** (Optional): Path to the directory containing input .txt files
   (defaults to `./data/`).
-- **RIVER_MILE_MAP_PATH** (Optional): Path to the JSON file mapping sensors to
-  river miles (defaults to `scripts/river_mile_map.json`).
+- **RIVER_MILE_MAP_PATH** (Optional): Path to a river-mile map file inside the
+  working directory. A `.json` file must contain a `SENSOR_TO_RIVER` object;
+  any other file is read as CSV with `SENSOR_ID` and `RIVER_MILE` columns.
+  `RIVER_TO_SENSORS` is rebuilt from the loaded map. An unreadable or malformed
+  map stops the run with a `ProcessingError`. If neither `RIVER_MILE_MAP_PATH`
+  nor an inline `SENSOR_TO_RIVER` is set, the packaged
+  `scripts/river_mile_map.json` is loaded as a fallback; it never overrides
+  your own settings. That packaged map is keyed by sensor number, so it is not
+  used to choose series: `--series all` still selects series from the data
+  file names.
 
 ## Data Format
 
@@ -423,7 +431,7 @@ Based on the audit report and potential enhancements:
 
 ### 5. For New Series or Years
 
-- Add new entries to `config.json`.
+- Add new entries to `scripts/config.json`.
 - Repeat steps 2–4. No code changes needed.
 
 ### 6. Troubleshooting & QA
