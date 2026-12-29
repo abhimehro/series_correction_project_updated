@@ -609,16 +609,22 @@ def _load_river_map_json(config_data: dict[str, Any], rm_map_path: str) -> None:
     config_data["RIVER_TO_SENSORS"] = _build_rm_to_sensors_map(sensor_to_river)
 
 
+def _validate_river_map_sensors(rm_df: pd.DataFrame) -> None:
+    """Reject fractional sensor IDs and normalize integral float IDs."""
+    sensors = rm_df["SENSOR_ID"]
+    if any(map(_is_fractional_sensor_id, sensors)):
+        raise ValueError("River mile map CSV has a fractional SENSOR_ID")
+    if pd.api.types.is_float_dtype(sensors):
+        rm_df["SENSOR_ID"] = sensors.astype(int)
+
+
 def _validate_river_map_df(rm_df: pd.DataFrame) -> pd.DataFrame:
     """Validate and normalize columns of a river-mile map CSV DataFrame."""
     if rm_df.empty:
         raise ValueError("River mile map CSV has no rows")
-    if not all(_is_valid_river_mile(mile) for mile in rm_df["RIVER_MILE"]):
+    if not all(map(_is_valid_river_mile, rm_df["RIVER_MILE"])):
         raise ValueError("River mile map CSV has an invalid RIVER_MILE")
-    if any(_is_fractional_sensor_id(sensor) for sensor in rm_df["SENSOR_ID"]):
-        raise ValueError("River mile map CSV has a fractional SENSOR_ID")
-    if pd.api.types.is_float_dtype(rm_df["SENSOR_ID"]):
-        rm_df["SENSOR_ID"] = rm_df["SENSOR_ID"].astype(int)
+    _validate_river_map_sensors(rm_df)
     return rm_df
 
 
